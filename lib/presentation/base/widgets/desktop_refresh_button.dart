@@ -9,10 +9,14 @@ class DesktopRefreshButton extends StatefulWidget {
     super.key,
     required this.onRefresh,
     this.active = true,
+    this.tooltip = 'تازه‌سازی (F5)',
+    this.failureMessage = 'تازه‌سازی انجام نشد. دوباره تلاش کنید.',
   });
 
   final Future<void> Function() onRefresh;
   final bool active;
+  final String tooltip;
+  final String failureMessage;
 
   @override
   State<DesktopRefreshButton> createState() => _DesktopRefreshButtonState();
@@ -59,8 +63,7 @@ class _DesktopRefreshButtonState extends State<DesktopRefreshButton> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('تازه‌سازی انجام نشد. دوباره تلاش کنید.')),
+          SnackBar(content: Text(widget.failureMessage)),
         );
       }
     } finally {
@@ -72,7 +75,7 @@ class _DesktopRefreshButtonState extends State<DesktopRefreshButton> {
   Widget build(BuildContext context) {
     if (!_desktop) return const SizedBox.shrink();
     return IconButton(
-      tooltip: 'تازه‌سازی (F5)',
+      tooltip: widget.tooltip,
       onPressed: _refreshing || !widget.active ? null : _refresh,
       icon: _refreshing
           ? const SizedBox(

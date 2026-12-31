@@ -43,6 +43,13 @@ class _TransactionFormState extends State<TransactionForm> {
   late int? account = widget.account ?? widget.initialValue?.account;
 
   @override
+  void dispose() {
+    title.dispose();
+    description.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Form(
       key: formKey,
@@ -59,7 +66,7 @@ class _TransactionFormState extends State<TransactionForm> {
               labelText: 'عنوان',
             ),
           ),
-          const SizedBox(height: 15),
+          const SizedBox(height: 12),
           AccountInput(
             onChanged: (value) {
               account = value?.id;
@@ -67,12 +74,12 @@ class _TransactionFormState extends State<TransactionForm> {
             value: account,
             hintText: 'حساب مرتبط',
           ),
-          const SizedBox(height: 15),
+          const SizedBox(height: 12),
           AmountInput(
             onChanged: (value) => amount = value,
             value: amount,
           ),
-          const SizedBox(height: 15),
+          const SizedBox(height: 12),
           TextFormField(
             controller: description,
             maxLines: 4,
@@ -81,7 +88,7 @@ class _TransactionFormState extends State<TransactionForm> {
               labelText: 'توضیحات',
             ),
           ),
-          const SizedBox(height: 15),
+          const SizedBox(height: 12),
           DatePicker(
             value: date,
             onChanged: (value) {
@@ -92,11 +99,15 @@ class _TransactionFormState extends State<TransactionForm> {
             labelText: 'تاریخ',
           ),
           const SizedBox(height: 20),
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
             children: [
               ElevatedButton(
                 onPressed: () {
-                  if (!formKey.currentState!.validate()) return;
+                  if (!formKey.currentState!.validate() || account == null) {
+                    return;
+                  }
                   widget.onFormSubmit.call(TxnCompanion.insert(
                     title: title.text,
                     amount: drift.Value(amount),
@@ -109,28 +120,30 @@ class _TransactionFormState extends State<TransactionForm> {
                 },
                 child: widget.label,
               ),
-              const SizedBox(width: 10),
               if (widget.onDelete != null)
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color.fromARGB(255, 251, 103, 103),
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: () {
-                    // TODO: create a new dialog
-                    widget.onDelete?.call();
-                    // CoolAlert.show(
-                    //   context: context,
-                    //   type: CoolAlertType.confirm,
-                    //   cancelBtnText: 'بستن',
-                    //   confirmBtnText: 'حذف',
-                    //   title: 'از حذف تراکنش مطمعن هستید؟',
-                    //   titleTextStyle: const TextStyle(
-                    //     fontSize: 16,
-                    //     fontWeight: FontWeight.w700,
-                    //   ),
-                    //   onConfirmBtnTap: () => widget.onDelete?.call(),
-                    // );
+                  onPressed: () async {
+                    final approved = await showDialog<bool>(
+                        context: context,
+                        builder: (_) => AlertDialog(
+                                title: const Text('تأیید حذف'),
+                                content: const Text(
+                                    'این تراکنش حذف می‌شود. ادامه می‌دهید؟'),
+                                actions: [
+                                  TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(context, false),
+                                      child: const Text('انصراف')),
+                                  FilledButton(
+                                      onPressed: () =>
+                                          Navigator.pop(context, true),
+                                      child: const Text('حذف'))
+                                ]));
+                    if (approved == true && mounted) widget.onDelete?.call();
                   },
                   child: const Text(
                     'حذف',

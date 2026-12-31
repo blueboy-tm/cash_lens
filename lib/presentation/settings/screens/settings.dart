@@ -55,11 +55,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (mounted) _notify('فایل پشتیبان با موفقیت ذخیره شد.');
       } else {
         final dbFolder = await getApplicationDocumentsDirectory();
+        final temp = await getTemporaryDirectory();
+        final stage = await temp.createTemp('cash-lens-share-');
+        final snapshot = p.join(stage.path, '$name.sqlite');
+        await BackupExport.save(Database.instance,
+            destination: snapshot,
+            activePath: p.join(dbFolder.path, 'cash_lens.sqlite'));
+        if (!mounted) return;
+        final box = context.findRenderObject() as RenderBox?;
         await SharePlus.instance.share(ShareParams(
-          title: 'Cash Lens Backup',
-          text: name,
-          files: [XFile(p.join(dbFolder.path, 'cash_lens.sqlite'))],
-        ));
+            title: 'Cash Lens Backup',
+            text: name,
+            files: [XFile(snapshot)],
+            sharePositionOrigin: box == null
+                ? null
+                : box.localToGlobal(Offset.zero) & box.size));
       }
     } catch (_) {
       if (mounted) _notify('ذخیره فایل پشتیبان انجام نشد. دوباره تلاش کنید.');

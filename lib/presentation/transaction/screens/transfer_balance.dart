@@ -38,6 +38,13 @@ class _TransferBalanceState extends State<TransferBalance> {
   int? to;
 
   @override
+  void dispose() {
+    title.dispose();
+    description.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
@@ -65,7 +72,7 @@ class _TransferBalanceState extends State<TransferBalance> {
           key: formKey,
           child: SingleChildScrollView(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 10),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -79,7 +86,7 @@ class _TransferBalanceState extends State<TransferBalance> {
                       labelText: 'عنوان',
                     ),
                   ),
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 12),
                   AccountInput(
                     onChanged: (account) {
                       from = account?.id;
@@ -101,14 +108,14 @@ class _TransferBalanceState extends State<TransferBalance> {
                     },
                     hintText: 'به حساب',
                   ),
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 12),
                   AmountInput(
                     onChanged: (value) {
                       amount = value;
                     },
                     hideToggleButtons: true,
                   ),
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 12),
                   TextFormField(
                     controller: description,
                     maxLines: 4,
@@ -117,7 +124,7 @@ class _TransferBalanceState extends State<TransferBalance> {
                       labelText: 'توضیحات',
                     ),
                   ),
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 12),
                   DatePicker(
                     value: date,
                     onChanged: (value) {
@@ -131,6 +138,16 @@ class _TransferBalanceState extends State<TransferBalance> {
                   ElevatedButton(
                     onPressed: () {
                       if (!formKey.currentState!.validate()) return;
+                      if (from == null ||
+                          to == null ||
+                          from == to ||
+                          amount <= 0 ||
+                          !amount.isFinite) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                            content: Text(
+                                'دو حساب متفاوت و مبلغ معتبر انتخاب کنید.')));
+                        return;
+                      }
 
                       context.read<TransactionBloc>().add(
                             TransferBalanceEvent(

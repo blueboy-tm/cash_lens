@@ -31,6 +31,33 @@ static int g_active_window_count = 0;
 
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 
+// Attribute 20 is documented by recent Windows SDKs. Earlier Windows 10
+// builds used attribute 19; unsupported systems retain their native frame.
+bool ApplyDarkMode(HWND window, bool dark) {
+  if (window == nullptr) {
+    return false;
+  }
+  BOOL enabled = dark ? TRUE : FALSE;
+  HRESULT result = DwmSetWindowAttribute(
+      window, DWMWA_USE_IMMERSIVE_DARK_MODE, &enabled, sizeof(enabled));
+  if (FAILED(result)) {
+    result = DwmSetWindowAttribute(window, 19, &enabled, sizeof(enabled));
+  }
+  if (FAILED(result)) {
+    return false;
+  }
+
+  // Request a non-client redraw without moving, resizing or activating the
+  // window. Some Windows 10 builds otherwise wait until the next activation.
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_FRAMECHANGED);
+  RedrawWindow(window, nullptr, nullptr,
+               RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW);
+  return true;
+}
+
+
 // Scale helper to convert logical scaler values to physical using passed in
 // scale factor
 int Scale(int source, double scale_factor) {
@@ -272,7 +299,19 @@ void Win32Window::OnDestroy() {
   // No-op; provided for subclasses.
 }
 
+bool Win32Window::SetDarkMode(bool dark) {
+  if (!ApplyDarkMode(window_handle_, dark)) {
+    return false;
+  }
+  dark_mode_override_ = dark;
+  return true;
+}
+
 void Win32Window::UpdateTheme(HWND const window) {
+  if (dark_mode_override_.has_value()) {
+    ApplyDarkMode(window, dark_mode_override_.value());
+    return;
+  }
   DWORD light_mode;
   DWORD light_mode_size = sizeof(light_mode);
   LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
@@ -281,6 +320,8 @@ void Win32Window::UpdateTheme(HWND const window) {
                                &light_mode_size);
 
   if (result == ERROR_SUCCESS) {
+    // Keep the existing v1 titlebar behavior until Flutter explicitly asks for
+    // an override.
     BOOL enable_dark_mode = light_mode == 0;
     DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
                           &enable_dark_mode, sizeof(enable_dark_mode));

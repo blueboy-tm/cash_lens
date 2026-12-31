@@ -54,6 +54,18 @@ void main() {
     return result.timeout(const Duration(seconds: 5));
   }
 
+  test(
+      'invalid transfer is rejected and aggregate balance works without account filter',
+      () async {
+    expect(await db.transactionSum(), 250);
+    expect(await transfer(from: source, to: source),
+        isA<TransactionObjectError>());
+    expect(await transfer(from: source, to: destination, amount: 0),
+        isA<TransactionObjectError>());
+    expect(await db.select(db.txn).get(), hasLength(1));
+    expect(await db.transactionSum(), 250);
+  });
+
   test('successful transfer creates exactly two balanced entries', () async {
     final state = await transfer(from: source, to: destination);
     expect(state, isA<TransactionObjectSuccess>());
