@@ -7,6 +7,7 @@ import 'package:cash_lens/main.dart';
 import 'package:cash_lens/presentation/account/screens/account_list.dart';
 import 'package:cash_lens/presentation/base/theme/cash_lens_theme.dart';
 import 'package:cash_lens/presentation/dashboard/screens/dashboard.dart';
+import 'package:cash_lens/presentation/settings/screens/settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -68,16 +69,18 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
   }
 
-  Widget wrap(Widget home, {double scale = 1}) => MaterialApp(
-      locale: const Locale('fa'),
-      supportedLocales: const [Locale('fa')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: CashLensTheme.light(),
-      builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(scale)),
-          child: child!),
-      home: home);
+  Widget wrap(Widget home,
+          {double scale = 1, Locale locale = const Locale('fa')}) =>
+      MaterialApp(
+          locale: locale,
+          supportedLocales: const [Locale('fa'), Locale('en')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          theme: CashLensTheme.light(),
+          builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!),
+          home: home);
 
   testWidgets(
       'empty dashboard creates a personal account through actual application route',
@@ -216,5 +219,51 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(find.text('Fixture bank'), findsOneWidget);
+  });
+
+  testWidgets('detail chevrons point forward in Persian and English',
+      (tester) async {
+    size(tester, const Size(390, 844));
+    await tester.runAsync(() async {
+      await db.addAccount(
+          title: 'Fixture bank', description: '', personal: true);
+      await dashboard.reload();
+      final ready = accountBloc.stream.firstWhere((s) => s is AccountList);
+      accountBloc.add(AccountListEvent());
+      await ready;
+    });
+
+    for (final locale in [const Locale('fa'), const Locale('en')]) {
+      final rtl = locale.languageCode == 'fa';
+      for (final (screen, count) in <(Widget, int)>[
+        (
+          BlocProvider.value(value: dashboard, child: const DashboardScreen()),
+          1
+        ),
+        (
+          BlocProvider.value(
+              value: accountBloc, child: const AccountListScreen()),
+          1
+        ),
+        (const SettingsScreen(), 3),
+      ]) {
+        await tester.pumpWidget(wrap(screen, locale: locale));
+        await tester.pumpAndSettle();
+        final chevrons = find.byIcon(Icons.chevron_right);
+        expect(chevrons, findsNWidgets(count));
+        expect(Icons.chevron_right.matchTextDirection, isTrue);
+        for (final element in chevrons.evaluate()) {
+          expect(Directionality.of(element),
+              rtl ? TextDirection.rtl : TextDirection.ltr);
+          final flips = find.descendant(
+            of: find.byWidget(element.widget),
+            matching: find.byWidgetPredicate((widget) =>
+                widget is Transform && widget.transform.storage[0] == -1),
+          );
+          expect(flips, rtl ? findsOneWidget : findsNothing);
+        }
+        expect(tester.takeException(), isNull);
+      }
+    }
   });
 }

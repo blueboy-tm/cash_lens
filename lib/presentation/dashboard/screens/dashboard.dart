@@ -479,7 +479,7 @@ class _AccountRow extends StatelessWidget {
                           style: t.titleMedium
                               ?.copyWith(fontWeight: FontWeight.w800))),
                   const SizedBox(width: 4),
-                  const Icon(Icons.chevron_left,
+                  const Icon(Icons.chevron_right,
                       size: 20, color: CashLensTheme.muted)
                 ]))));
   }

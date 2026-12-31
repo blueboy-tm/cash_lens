@@ -171,7 +171,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   color: CashLensTheme.accent),
                               title: const Text('گرفتن فایل پشتیبانی'),
                               subtitle: const Text('ذخیره نسخه‌ای از اطلاعات'),
-                              trailing: const Icon(Icons.chevron_left),
+                              trailing: const Icon(Icons.chevron_right),
                               onTap: _restoring ? null : getBackup),
                           const Divider(height: 1, indent: 16, endIndent: 16),
                           ListTile(
@@ -186,7 +186,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       height: 22,
                                       child: CircularProgressIndicator(
                                           strokeWidth: 2))
-                                  : const Icon(Icons.chevron_left),
+                                  : const Icon(Icons.chevron_right),
                               onTap: _restoring ? null : restoreBackup),
                         ])),
                     const SizedBox(height: 24),
@@ -205,7 +205,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             leading: const Icon(Icons.info_outline,
                                 color: CashLensTheme.accent),
                             title: const Text('درباره'),
-                            trailing: const Icon(Icons.chevron_left),
+                            trailing: const Icon(Icons.chevron_right),
                             onTap: _showAbout)),
                   ]))),
     );

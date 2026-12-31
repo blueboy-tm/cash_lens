@@ -211,7 +211,7 @@ class _AccountCard extends StatelessWidget {
                                     style: t.titleMedium?.copyWith(
                                         fontWeight: FontWeight.w800)))),
                         const SizedBox(width: 8),
-                        const Icon(Icons.chevron_left,
+                        const Icon(Icons.chevron_right,
                             color: CashLensTheme.muted)
                       ]),
                     ]))));
