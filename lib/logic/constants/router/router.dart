@@ -18,8 +18,10 @@ final router = GoRouter(routes: [
   GoRoute(
     path: '/account/add',
     name: 'addAccount',
-    builder: (context, state) =>
-        AddAccountScreen(search: state.extra as String?),
+    builder: (context, state) => AddAccountScreen(
+      search: state.extra as String?,
+      initialPersonal: state.uri.queryParameters['personal'] == 'true',
+    ),
   ),
   GoRoute(
     path: '/account/edit',

@@ -8,11 +8,13 @@ class AccountForm extends StatefulWidget {
   const AccountForm({
     super.key,
     required this.initialValue,
+    this.initialPersonal = false,
     required this.onFormSubmit,
     this.onDelete,
     required this.label,
   });
   final AccountData? initialValue;
+  final bool initialPersonal;
   final Function(AccountCompanion value) onFormSubmit;
   final Function()? onDelete;
   final Widget label;
@@ -27,9 +29,16 @@ class _AccountFormState extends State<AccountForm> {
       TextEditingController(text: widget.initialValue?.description);
   late DateTime createdDate =
       widget.initialValue?.createdDate ?? DateTime.now();
-  late bool personal = widget.initialValue?.personal ?? false;
+  late bool personal = widget.initialValue?.personal ?? widget.initialPersonal;
 
   final formKey = GlobalKey<FormState>();
+
+  @override
+  void dispose() {
+    title.dispose();
+    description.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
