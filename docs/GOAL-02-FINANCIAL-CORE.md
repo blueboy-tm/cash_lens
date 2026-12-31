@@ -103,4 +103,3 @@ Two obligations of 300 and 700 X. Payment 600 X defaults to oldest first: first 
 - Choose per-currency input precision defaults, rounding tie rule, and supported integer range. Existing currencies cannot change precision after posting.
 - Agree correction vs. reversal rules for historical edits with dependent settlements, and whether explicit write-off/discount type is needed. Prefer preserving linked audit history and reject invalid dependent edits unless reversed/reallocated in one transaction.
 - Define exact UX labels (receivable/payable/credit and expected/realized/FX margin) and report allocation behavior for partial cross-currency payments after core model review.
-
