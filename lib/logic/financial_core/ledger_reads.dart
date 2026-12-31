@@ -93,6 +93,7 @@ class OperationDetails {
       {required this.id,
       required this.kind,
       required this.label,
+      this.description = '',
       required this.date,
       required this.postings,
       required this.charges,
@@ -105,6 +106,7 @@ class OperationDetails {
   final int id;
   final String kind;
   final String label;
+  final String description;
   final DateTime date;
   final List<JournalPosting> postings;
   final List<ObligationStatus> charges;
@@ -124,6 +126,7 @@ class StatementEntry {
     required this.date,
     required this.amount,
     required this.balanceAfter,
+    this.purchaseCost,
     this.categoryId,
     this.reversesOperation,
   });
@@ -133,6 +136,9 @@ class StatementEntry {
   final DateTime date;
   final int amount;
   final int balanceAfter;
+
+  /// Original cost of this counterparty's own purchase shares, before margin.
+  final int? purchaseCost;
   final int? categoryId;
   final int? reversesOperation;
 }
@@ -424,6 +430,12 @@ extension FinancialLedgerReads on FinancialLedger {
         id: operation,
         kind: row['kind'] as String,
         label: row['label'] as String,
+        description: _db.select(
+                'SELECT description FROM operation_description WHERE operation_id=?',
+                [
+                  operation
+                ]).firstOrNull?['description'] as String? ??
+            '',
         date: DateTime.fromMillisecondsSinceEpoch(row['effective_ms'] as int,
             isUtc: true),
         postings: postings(operation),
@@ -439,6 +451,27 @@ extension FinancialLedgerReads on FinancialLedger {
         categoryId: row['category_id'] as int?,
         reverses: row['reverses_id'] as int?,
         reversedBy: reversal.isEmpty ? null : reversal.single['id'] as int);
+  }
+
+  // One bounded query for the visible page, not a detail request per row.
+  // The funding account has no matching beneficiary bucket: its debit is
+  // already the cost. Do not use remaining costs after a later cancellation.
+  Map<int, int> _statementPurchaseCosts(AccountPosition position, String code,
+      {Iterable<int>? operationIds}) {
+    final ids = operationIds?.toList();
+    if (ids != null && ids.isEmpty) return const {};
+    final filter = ids == null
+        ? ''
+        : ' AND q.operation_id IN (${List.filled(ids.length, '?').join(',')})';
+    return {
+      for (final row in _db.select('''
+        SELECT q.operation_id, SUM(q.cost_minor) AS cost
+        FROM obligation q JOIN bucket b ON b.id=q.bucket_id
+        WHERE b.account_id=? AND b.currency=? $filter
+        GROUP BY q.operation_id
+      ''', [position.account, code, ...?ids]))
+        row['operation_id'] as int: MinorUnits.validate(row['cost'] as int),
+    };
   }
 
   /// Fetch only one page from SQLite, retaining the running balance of the
@@ -496,6 +529,10 @@ extension FinancialLedgerReads on FinancialLedger {
                 latest['effective_ms'],
                 latest['id']
               ]).single['balance_after'] as int);
+        final costs = _statementPurchaseCosts(position, code,
+            operationIds: rows
+                .where((row) => row['kind'] == 'charge')
+                .map((row) => row['id'] as int));
         final result = <StatementEntry>[];
         for (final row in rows) {
           final change = MinorUnits.validate(row['amount'] as int);
@@ -508,6 +545,7 @@ extension FinancialLedgerReads on FinancialLedger {
                   isUtc: true),
               amount: change,
               balanceAfter: runningBalance,
+              purchaseCost: costs[row['id'] as int],
               categoryId: row['category_id'] as int?,
               reversesOperation: row['reverses_id'] as int?));
           runningBalance = MinorUnits.sum([runningBalance, -change]);
@@ -556,6 +594,10 @@ extension FinancialLedgerReads on FinancialLedger {
       MinorUnits.validate(rows.first['max_delta'] as int);
       MinorUnits.validate(rows.first['max_balance'] as int);
       final count = rows.first['total'] as int;
+      final costs = _statementPurchaseCosts(position, code,
+          operationIds: rows
+              .where((row) => row['kind'] == 'charge')
+              .map((row) => row['id'] as int));
       return (
         rows: List.unmodifiable(rows.map((row) => StatementEntry(
               operationId: row['id'] as int,
@@ -566,6 +608,7 @@ extension FinancialLedgerReads on FinancialLedger {
                   isUtc: true),
               amount: MinorUnits.validate(row['amount'] as int),
               balanceAfter: MinorUnits.validate(row['balance_after'] as int),
+              purchaseCost: costs[row['id'] as int],
               categoryId: row['category_id'] as int?,
               reversesOperation: row['reverses_id'] as int?,
             ))),
@@ -603,6 +646,7 @@ extension FinancialLedgerReads on FinancialLedger {
         [position.account, code]);
     final fromMs = from?.toUtc().millisecondsSinceEpoch;
     final toMs = toExclusive?.toUtc().millisecondsSinceEpoch;
+    final costs = _statementPurchaseCosts(position, code);
     final result = <StatementEntry>[];
     int balance = 0;
     sqlite.Row? pending;
@@ -621,6 +665,7 @@ extension FinancialLedgerReads on FinancialLedger {
             date: DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
             amount: change,
             balanceAfter: balance,
+            purchaseCost: costs[row['id'] as int],
             categoryId: row['category_id'] as int?,
             reversesOperation: row['reverses_id'] as int?));
       }

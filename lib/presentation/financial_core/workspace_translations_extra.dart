@@ -1,5 +1,8 @@
 // Workspace UI translation catalog. Numbered placeholders must match the source.
 const Map<String, String> workspaceTurkish = {
+  "ویرایش عنوان و توضیح": "Başlığı ve açıklamayı düzenle",
+  "عنوان": "Başlık",
+  "توضیح": "Açıklama",
   "دربارهٔ برنامه": "Uygulama hakkında",
   "نسخه: {0}": "Sürüm: {0}",
   "طراحی و توسعه: ارشیا ایهامی": "Tasarım ve geliştirme: Arshia Eihami",
@@ -363,6 +366,9 @@ const Map<String, String> workspaceTurkish = {
 };
 
 const Map<String, String> workspaceKurmanji = {
+  "ویرایش عنوان و توضیح": "Sernav û ravekirinê biguherîne",
+  "عنوان": "Sernav",
+  "توضیح": "Ravekirin",
   "دربارهٔ برنامه": "Derbarê sepanê de",
   "نسخه: {0}": "Guherto: {0}",
   "طراحی و توسعه: ارشیا ایهامی": "Sêwirandin û pêşxistin: Arshia Eihami",

@@ -159,6 +159,14 @@ class FinancialLedger {
         _db.execute('PRAGMA application_id = $financialApplicationId');
         _db.execute('PRAGMA user_version = $financialSchemaVersion');
       });
+    } else if (version == priorFinancialSchemaVersion) {
+      _db.execute('PRAGMA foreign_keys = ON');
+      _atomic(() {
+        // Check the complete old schema inside the migration transaction.
+        verifyBackupSchema(priorVersion: true);
+        _db.execute(operationDescriptionSchema);
+        _db.execute('PRAGMA user_version = $financialSchemaVersion');
+      });
     } else if (version != financialSchemaVersion) {
       throw StateError('Unsupported financial ledger schema');
     }
@@ -177,6 +185,28 @@ class FinancialLedger {
       rethrow;
     }
   }
+
+  /// Change human-readable metadata only. The financial event remains immutable.
+  void editOperationMetadata(int operation,
+          {required String title, required String description}) =>
+      _atomic(() {
+        if (_db.select(
+            'SELECT id FROM operation WHERE id=?', [operation]).isEmpty) {
+          throw ArgumentError('Unknown operation');
+        }
+        _db.execute('UPDATE operation SET label=? WHERE id=?',
+            [title.trim(), operation]);
+        final note = description.trim();
+        if (note.isEmpty) {
+          _db.execute('DELETE FROM operation_description WHERE operation_id=?',
+              [operation]);
+        } else {
+          _db.execute(
+              'INSERT INTO operation_description(operation_id,description) VALUES(?,?) '
+              'ON CONFLICT(operation_id) DO UPDATE SET description=excluded.description',
+              [operation, note]);
+        }
+      });
 
   static String _requiredText(String value) {
     final result = value.trim();

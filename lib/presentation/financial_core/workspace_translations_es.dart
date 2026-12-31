@@ -1,4 +1,7 @@
 const Map<String, String> workspaceSpanish = {
+  "ویرایش عنوان و توضیح": "Editar título y descripción",
+  "عنوان": "Título",
+  "توضیح": "Descripción",
   "بازبینی و وارد کردن اطلاعات نسخهٔ قدیمی موجود":
       "Revisar e importar datos existentes de la versión anterior",
   "دربارهٔ برنامه": "Acerca de la aplicación",

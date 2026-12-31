@@ -360,6 +360,11 @@ class WorkspaceRepository {
               date: date);
         case 'obligations':
           return l.obligations(position('account'));
+        case 'editOperationMetadata':
+          l.editOperationMetadata(a['operation'] as int,
+              title: a['title'] as String,
+              description: a['description'] as String);
+          return null;
         case 'details':
           return l.operationDetails(a['operation'] as int);
         case 'audit':
