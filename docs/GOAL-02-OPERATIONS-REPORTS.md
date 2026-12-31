@@ -120,3 +120,16 @@ using the actual Flutter widgets. No other native platform builds are claimed.
   2.0.1+3 built and ran on an iPhone 11; the in-place upgrade preserved
   all existing financial records. Device-specific signing and build settings
   are not part of this source patch.
+
+## Version 2.0.2
+
+Account statements display the original cost of a counterparty's own purchase
+shares as a compact secondary amount when it differs from the charge. No
+database migration, allocation, balance, or profit calculation changes are
+needed. The bank's original debit remains unchanged. Page and search results
+use the same historical cost as the full statement.
+
+Verification on macOS with Flutter 3.47.7 / Dart 3.13.5: analyzer clean, 185
+automated tests passed and three platform/fixture-specific tests skipped.
+Signed iOS release 2.0.2+4 built and ran on iPhone 11; existing app data
+was verified unchanged after the in-place update.
