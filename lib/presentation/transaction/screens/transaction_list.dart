@@ -1,7 +1,9 @@
+import 'package:cash_lens/presentation/base/widgets/desktop_refresh_button.dart';
 import 'package:cash_lens/logic/constants/database/database.dart';
 import 'package:cash_lens/logic/transaction/bloc/transaction_bloc.dart';
 import 'package:cash_lens/logic/transaction/transaction_queries.dart';
 import 'package:cash_lens/presentation/base/widgets/balance_view.dart';
+import 'package:cash_lens/presentation/base/theme/cash_lens_theme.dart';
 import 'package:cash_lens/presentation/base/widgets/empty_list.dart';
 import 'package:cash_lens/presentation/base/widgets/loading.dart';
 import 'package:cash_lens/presentation/transaction/widgets/pagination_widget.dart';
@@ -69,8 +71,9 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('تراکنش ها'),
+        title: const Text('تراکنش‌ها'),
         actions: [
+          DesktopRefreshButton(onRefresh: _refresh),
           IconButton(
             onPressed: () => context.pushNamed(
               'transferBalance',
@@ -179,56 +182,77 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
   }
 
   Widget _transactionRow(BuildContext context, TxnData txn) {
-    return InkWell(
-      onTap: () => context.pushNamed('editTransaction', extra: [txn, queries]),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                txn.title,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyLarge!
-                    .copyWith(fontSize: 17, fontWeight: FontWeight.w600),
-              ),
-              const Spacer(),
-            ],
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  const Text(
-                    'باقی‌مانده: ',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                  BalanceView(
-                    txn.balance + txn.amount,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-                  ),
-                ],
-              ),
-              BalanceView(
-                txn.amount,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                ),
-              ),
-            ],
-          ),
-          Text(
-            intl.DateFormat(intl.DateFormat.YEAR_ABBR_MONTH_WEEKDAY_DAY)
-                .format(txn.date),
-          ),
-        ],
-      ),
-    );
+    final text = Theme.of(context).textTheme;
+    return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () =>
+              context.pushNamed('editTransaction', extra: [txn, queries]),
+          borderRadius: BorderRadius.circular(18),
+          child: Ink(
+              padding: const EdgeInsets.all(14),
+              decoration: CashLensTheme.card(radius: 18),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                              color: (txn.amount < 0
+                                      ? CashLensTheme.negative
+                                      : CashLensTheme.positive)
+                                  .withValues(alpha: .10),
+                              borderRadius: BorderRadius.circular(12)),
+                          child: Icon(
+                              txn.amount < 0
+                                  ? Icons.north_east_rounded
+                                  : Icons.south_west_rounded,
+                              color: txn.amount < 0
+                                  ? CashLensTheme.negative
+                                  : CashLensTheme.positive,
+                              size: 20)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                          child: Text(txn.title,
+                              style: text.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700))),
+                      const SizedBox(width: 6),
+                      Expanded(
+                          child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: BalanceView(txn.amount,
+                                  style: text.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w800))))
+                    ]),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      Expanded(
+                          child: Text(
+                              intl.DateFormat(intl
+                                      .DateFormat.YEAR_ABBR_MONTH_WEEKDAY_DAY)
+                                  .format(txn.date),
+                              style: text.bodySmall
+                                  ?.copyWith(color: CashLensTheme.muted))),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text('باقی‌مانده: ',
+                                        style: text.bodySmall?.copyWith(
+                                            color: CashLensTheme.muted)),
+                                    BalanceView(txn.balance + txn.amount,
+                                        style: text.bodySmall?.copyWith(
+                                            fontWeight: FontWeight.w700)),
+                                  ])))
+                    ]),
+                  ])),
+        ));
   }
 }

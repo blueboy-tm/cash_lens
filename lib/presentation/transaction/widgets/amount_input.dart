@@ -1,3 +1,4 @@
+import 'package:cash_lens/presentation/base/theme/cash_lens_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_masked_text2/flutter_masked_text2.dart';
 
@@ -28,11 +29,16 @@ class _AmountInputState extends State<AmountInput> {
   );
   late bool negative = widget.value != null ? widget.value! < 0 : false;
 
-  toggleNegative() {
-    setState(() {
-      negative = !negative;
-    });
+  void selectNegative(bool value) {
+    if (negative == value) return;
+    setState(() => negative = value);
     callOnChanged();
+  }
+
+  @override
+  void dispose() {
+    amount.dispose();
+    super.dispose();
   }
 
   callOnChanged() {
@@ -65,25 +71,31 @@ class _AmountInputState extends State<AmountInput> {
         ),
         if (!widget.hideToggleButtons) ...[
           const SizedBox(height: 10),
-          Row(
-            children: [
-              ElevatedButton(
-                onPressed: !negative ? null : toggleNegative,
-                style: ElevatedButton.styleFrom(
-                  shape: const BeveledRectangleBorder(),
-                  elevation: 0,
-                ),
-                child: const Text('واریز'),
-              ),
-              ElevatedButton(
-                onPressed: negative ? null : toggleNegative,
-                style: ElevatedButton.styleFrom(
-                  shape: const BeveledRectangleBorder(),
-                  elevation: 0,
-                ),
-                child: const Text('برداشت'),
-              ),
+          SegmentedButton<bool>(
+            expandedInsets: EdgeInsets.zero,
+            segments: const [
+              ButtonSegment(value: false, label: Text('واریز')),
+              ButtonSegment(value: true, label: Text('برداشت')),
             ],
+            selected: {negative},
+            onSelectionChanged: (selection) => selectNegative(selection.single),
+            style: ButtonStyle(
+              minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+              backgroundColor: WidgetStateProperty.resolveWith((states) {
+                if (!states.contains(WidgetState.selected)) return Colors.white;
+                return negative
+                    ? CashLensTheme.negative
+                    : CashLensTheme.positive;
+              }),
+              foregroundColor: WidgetStateProperty.resolveWith((states) =>
+                  states.contains(WidgetState.selected)
+                      ? Colors.white
+                      : CashLensTheme.ink),
+              textStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
+                  fontWeight: states.contains(WidgetState.selected)
+                      ? FontWeight.w800
+                      : FontWeight.w500)),
+            ),
           ),
         ],
       ],

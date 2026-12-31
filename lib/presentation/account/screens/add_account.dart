@@ -6,8 +6,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 class AddAccountScreen extends StatelessWidget {
-  const AddAccountScreen({super.key, required this.search});
+  const AddAccountScreen(
+      {super.key, required this.search, this.initialPersonal = false});
   final String? search;
+  final bool initialPersonal;
   static const String title = 'افزودن حساب';
 
   @override
@@ -24,7 +26,7 @@ class AddAccountScreen extends StatelessWidget {
               description: const Text('حساب با موفقیت ایجاد شد.'),
             ).show(context);
             context.read<AccountBloc>().add(AccountListEvent(search: search));
-            context.pop();
+            context.pop(true);
           } else if (state is AccountObjectError) {
             ElegantNotification.error(
               title: const Text(title),
@@ -37,6 +39,7 @@ class AddAccountScreen extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 10),
             child: AccountForm(
               initialValue: null,
+              initialPersonal: initialPersonal,
               onFormSubmit: (value) {
                 context.read<AccountBloc>().add(
                       AddAccountEvent(
