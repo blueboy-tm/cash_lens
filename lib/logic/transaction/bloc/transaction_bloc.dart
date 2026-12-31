@@ -96,22 +96,35 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     emit(DeleteTransactionSuccess(id: id));
   }
 
+  int _listRequest = 0;
+
   _transactionList(
     TransactionListEvent event,
     Emitter<TransactionState> emit,
   ) async {
-    emit(
-      TransactionList(
-        transactions: await Database.instance.transactionList(
-          search: event.queries.search ?? '',
-          account: event.queries.account,
-          page: event.queries.page,
+    final request = ++_listRequest;
+    final search = event.queries.search ?? '';
+    final account = event.queries.account;
+    try {
+      final result = await Database.instance.transactionPage(
+        search: search,
+        account: account,
+        requestedPage: event.queries.page,
+      );
+      if (request != _listRequest || emit.isDone) return;
+      emit(
+        TransactionList(
+          transactions: result.transactions,
+          count: result.count,
+          page: result.page,
+          account: account,
+          search: search,
         ),
-        count: await Database.instance.transactionCount(
-          search: event.queries.search ?? '',
-          account: event.queries.account,
-        ),
-      ),
-    );
+      );
+    } catch (error, stackTrace) {
+      if (request != _listRequest || emit.isDone) return;
+      addError(error, stackTrace);
+      emit(TransactionListFailure(account: account, search: search));
+    }
   }
 }

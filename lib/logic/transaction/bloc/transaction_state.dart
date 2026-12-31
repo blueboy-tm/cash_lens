@@ -21,6 +21,25 @@ class TransactionObjectError extends TransactionState {}
 class TransactionList extends TransactionState {
   final List<TxnData> transactions;
   final int count;
+  final int page;
+  final int? account;
+  final String search;
 
-  TransactionList({required this.transactions, required this.count});
+  int get totalPages =>
+      (count + Database.transactionPageSize - 1) ~/
+      Database.transactionPageSize;
+
+  TransactionList({
+    required this.transactions,
+    required this.count,
+    required this.page,
+    required this.account,
+    required this.search,
+  });
+}
+
+class TransactionListFailure extends TransactionState {
+  final int? account;
+  final String search;
+  TransactionListFailure({required this.account, required this.search});
 }

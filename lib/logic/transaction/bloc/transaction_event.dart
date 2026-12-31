@@ -64,5 +64,10 @@ class DeleteTransactionEvent extends TransactionEvent {
 
 class TransactionListEvent extends TransactionEvent {
   final TransactionQueries queries;
-  TransactionListEvent({required this.queries});
+  TransactionListEvent({required TransactionQueries queries})
+    : queries = TransactionQueries(
+        search: queries.search,
+        account: queries.account,
+        page: queries.page,
+      );
 }
