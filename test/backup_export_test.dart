@@ -38,7 +38,6 @@ void main() {
   test('export is a standalone restorable snapshot of the live WAL database',
       () async {
     final backup = File(p.join(fixture.path, 'backup with spaces.sqlite'));
-    await backup.writeAsString('previous backup');
     await BackupExport.save(db,
         destination: backup.path, activePath: live.path);
     final exported =
@@ -72,6 +71,26 @@ void main() {
       );
     }
     expect(await db.transactionSum(account: account), 123.45);
+  });
+
+  test('cannot overwrite another book or an existing backup', () async {
+    final managed = Directory(p.join(fixture.path, 'cash-lens-v2'))
+      ..createSync();
+    final futureBook = p.join(managed.path, 'ledger.sqlite');
+    await expectLater(
+        BackupExport.save(db, destination: futureBook, activePath: live.path),
+        throwsA(isA<FileSystemException>()));
+    expect(File(futureBook).existsSync(), false);
+    final prior = File(p.join(fixture.path, 'previous.sqlite'))
+      ..writeAsStringSync('keep');
+    await expectLater(
+        BackupExport.save(db, destination: prior.path, activePath: live.path),
+        throwsA(isA<FileSystemException>()));
+    expect(prior.readAsStringSync(), 'keep');
+    final catalog = p.join(fixture.path, 'cash-lens-v2-catalog.sqlite');
+    await expectLater(
+        BackupExport.save(db, destination: catalog, activePath: live.path),
+        throwsA(isA<FileSystemException>()));
   });
 
   test('invalid destination cannot damage live data', () async {
