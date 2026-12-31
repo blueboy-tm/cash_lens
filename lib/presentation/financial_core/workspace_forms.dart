@@ -1602,6 +1602,29 @@ class _DetailScreenState extends State<_DetailScreen> {
     }
   }
 
+  Future<void> _editMetadata() async {
+    final result = await showDialog<({String title, String description})>(
+        context: context,
+        builder: (_) => _OperationMetadataDialog(details: widget.details));
+    if (result == null || !mounted) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await widget.repository.call<void>('editOperationMetadata', {
+        'operation': widget.details.id,
+        'title': result.title,
+        'description': result.description,
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> _partialCancel(ObligationStatus charge) async {
     final result = await showDialog<Map<String, Object?>>(
         context: context,
@@ -1637,13 +1660,25 @@ class _DetailScreenState extends State<_DetailScreen> {
     return PopScope(
         canPop: !busy,
         child: Scaffold(
-            appBar:
-                AppBar(title: Text(_displayLabel(context, d.kind, d.label))),
+            appBar: AppBar(
+                title: Text(_displayLabel(context, d.kind, d.label)),
+                actions: [
+                  if (!widget.readOnly)
+                    IconButton(
+                        tooltip: _tr(context, 'ویرایش عنوان و توضیح'),
+                        icon: const Icon(Icons.edit_outlined),
+                        onPressed: busy ? null : _editMetadata),
+                ]),
             body: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
                 children: [
                   Text(_kindLabel(context, d.kind)),
                   Text(_tr(context, "شناسه: {0}", [d.id])),
+                  if (d.description.isNotEmpty)
+                    ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(_tr(context, 'توضیح')),
+                        subtitle: SelectableText(d.description)),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(_tr(context, 'تاریخ و ساعت تراکنش')),
@@ -1857,6 +1892,53 @@ class _DetailScreenState extends State<_DetailScreen> {
                         child: Text(_tr(context, "اصلاح ثبت اشتباه"))),
                 ])));
   }
+}
+
+class _OperationMetadataDialog extends StatefulWidget {
+  const _OperationMetadataDialog({required this.details});
+  final OperationDetails details;
+  @override
+  State<_OperationMetadataDialog> createState() =>
+      _OperationMetadataDialogState();
+}
+
+class _OperationMetadataDialogState extends State<_OperationMetadataDialog> {
+  late final title = TextEditingController(text: widget.details.label);
+  late final description =
+      TextEditingController(text: widget.details.description);
+
+  @override
+  void dispose() {
+    title.dispose();
+    description.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+          scrollable: true,
+          title: Text(_tr(context, 'ویرایش عنوان و توضیح')),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+                key: const ValueKey('metadata-title'),
+                controller: title,
+                decoration: InputDecoration(labelText: _tr(context, 'عنوان'))),
+            const SizedBox(height: 12),
+            TextField(
+                key: const ValueKey('metadata-description'),
+                controller: description,
+                maxLines: 4,
+                decoration: InputDecoration(labelText: _tr(context, 'توضیح'))),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(_tr(context, 'انصراف'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(context,
+                    (title: title.text, description: description.text)),
+                child: Text(_tr(context, 'ثبت'))),
+          ]);
 }
 
 class _PartialCancelDialog extends StatefulWidget {

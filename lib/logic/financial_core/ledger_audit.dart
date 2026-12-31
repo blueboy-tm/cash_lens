@@ -3,7 +3,7 @@ part of 'ledger.dart';
 extension FinancialLedgerAudit on FinancialLedger {
   /// Verify that a backup has the precise known v1 ledger schema, not an
   /// attacker-supplied table, view or trigger with matching application ID.
-  void verifyBackupSchema() {
+  void verifyBackupSchema({bool priorVersion = false}) {
     final fresh = FinancialLedger.memory();
     try {
       List<({String name, String type, String sql})> schema(
@@ -19,7 +19,11 @@ extension FinancialLedgerAudit on FinancialLedger {
                         .trim()
                   ))
               .toList();
-      final a = schema(_db), b = schema(fresh._db);
+      final a = schema(_db);
+      final b = schema(fresh._db)
+          .where(
+              (entry) => !priorVersion || entry.name != 'operation_description')
+          .toList();
       if (a.length != b.length ||
           List.generate(a.length, (i) => a[i] == b[i]).contains(false)) {
         throw const FormatException('Unexpected financial backup schema');

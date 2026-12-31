@@ -93,6 +93,7 @@ class OperationDetails {
       {required this.id,
       required this.kind,
       required this.label,
+      this.description = '',
       required this.date,
       required this.postings,
       required this.charges,
@@ -105,6 +106,7 @@ class OperationDetails {
   final int id;
   final String kind;
   final String label;
+  final String description;
   final DateTime date;
   final List<JournalPosting> postings;
   final List<ObligationStatus> charges;
@@ -424,6 +426,12 @@ extension FinancialLedgerReads on FinancialLedger {
         id: operation,
         kind: row['kind'] as String,
         label: row['label'] as String,
+        description: _db.select(
+                'SELECT description FROM operation_description WHERE operation_id=?',
+                [
+                  operation
+                ]).firstOrNull?['description'] as String? ??
+            '',
         date: DateTime.fromMillisecondsSinceEpoch(row['effective_ms'] as int,
             isUtc: true),
         postings: postings(operation),

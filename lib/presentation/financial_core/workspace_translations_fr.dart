@@ -1,4 +1,7 @@
 const Map<String, String> workspaceFrench = {
+  "ویرایش عنوان و توضیح": "Modifier le titre et la description",
+  "عنوان": "Titre",
+  "توضیح": "Description",
   "دربارهٔ برنامه": "À propos",
   "نسخه: {0}": "Version : {0}",
   "طراحی و توسعه: ارشیا ایهامی": "Conception et développement : Arshia Eihami",

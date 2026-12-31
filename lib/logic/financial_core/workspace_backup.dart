@@ -18,8 +18,8 @@ abstract final class WorkspaceBackup {
       if (!legacy &&
           (db.select('PRAGMA application_id').single.values.single !=
                   financialApplicationId ||
-              db.select('PRAGMA user_version').single.values.single !=
-                  financialSchemaVersion)) {
+              !{priorFinancialSchemaVersion, financialSchemaVersion}.contains(
+                  db.select('PRAGMA user_version').single.values.single))) {
         throw const FormatException('Not a supported financial ledger');
       }
       db.execute('VACUUM INTO ?', [destination]);

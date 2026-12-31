@@ -1,6 +1,13 @@
 // A deliberately separate schema: never run on the v1 Cash Lens database.
 const financialApplicationId = 1129072178; // "CLG2"
-const financialSchemaVersion = 1;
+const financialSchemaVersion = 2;
+const priorFinancialSchemaVersion = 1;
+const operationDescriptionSchema = """
+  CREATE TABLE operation_description (
+    operation_id INTEGER PRIMARY KEY REFERENCES operation(id),
+    description TEXT NOT NULL
+  )
+  """;
 
 const financialSchema = <String>[
   '''
@@ -66,6 +73,7 @@ const financialSchema = <String>[
     FOREIGN KEY(bucket_id, currency) REFERENCES bucket(id, currency)
   )
   ''',
+  operationDescriptionSchema,
   'CREATE INDEX posting_bucket_idx ON posting(bucket_id, operation_id)',
   'CREATE INDEX operation_date_idx ON operation(effective_ms,id)',
   '''
