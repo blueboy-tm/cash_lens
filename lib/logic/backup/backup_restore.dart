@@ -33,7 +33,7 @@ class BackupRestore {
       source.execute('PRAGMA query_only = ON');
       source.execute('PRAGMA trusted_schema = OFF');
       source.execute('BEGIN');
-      _validate(source, target.schemaVersion);
+      validateLegacy(source, target.schemaVersion);
       final sequences = source.select(
         "SELECT name, seq FROM sqlite_sequence WHERE name IN ('account', 'txn')",
       );
@@ -78,7 +78,7 @@ class BackupRestore {
     }
   }
 
-  static void _validate(sqlite.Database db, int expectedVersion) {
+  static void validateLegacy(sqlite.Database db, int expectedVersion) {
     final version = db.select('PRAGMA user_version').single['user_version'];
     if (version != expectedVersion) {
       throw const FormatException('Unsupported backup schema version');
@@ -91,8 +91,8 @@ class BackupRestore {
         !names.containsAll(['account', 'txn']) ||
         tables.any(
           (row) => !(row['sql'] as String).trimLeft().toUpperCase().startsWith(
-            'CREATE TABLE',
-          ),
+                'CREATE TABLE',
+              ),
         )) {
       throw const FormatException('Unexpected backup tables');
     }
