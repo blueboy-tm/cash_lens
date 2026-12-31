@@ -1,4 +1,33 @@
 const Map<String, String> workspaceEnglish = {
+  "بازبینی و وارد کردن اطلاعات نسخهٔ قدیمی موجود":
+      "Review and import existing legacy data",
+  "دربارهٔ برنامه": "About",
+  "نسخه: {0}": "Version: {0}",
+  "طراحی و توسعه: ارشیا ایهامی": "Designed and developed by: Arshia Eihami",
+  "بستن": "Close",
+  "پیوند باز نشد.": "Could not open the link.",
+  "مبلغ گزارش از محدودهٔ پشتیبانی‌شده خارج است. دوره یا دسته‌بندی دیگری را انتخاب کنید.":
+      "Report totals exceed the supported range. Choose a different period or category.",
+  "این تخصیص یا اعتبار پس از لغو خرید تغییر کرده است و اصلاح مستقیم آن مجاز نیست.":
+      "This allocation or credit was changed by a purchase cancellation and cannot be reversed directly.",
+  "موقعیت مالی فعلی (همهٔ دسته‌بندی‌ها)":
+      "Current financial position (all categories)",
+  "گزارش‌ها": "Reports",
+  "ارز گزارش": "Reporting currency",
+  "دورهٔ سفارشی": "Custom period",
+  "۷ روز اخیر": "Last 7 days",
+  "دورهٔ قبل": "Previous period",
+  "نمودار عایدی و هزینه": "Earnings and expenses chart",
+  "موقعیت مالی فعلی": "Current financial position",
+  "دارایی خالص": "Net assets",
+  "تفکیک دسته‌بندی": "Category breakdown",
+  "دسته‌بندی گزارش": "Report category",
+  "سود خرید مورد انتظار تا پایان دوره": "Expected trade margin at period end",
+  "کارمزد تبدیل (در سود تبدیل لحاظ شده)":
+      "Exchange fees (included in FX result)",
+  "هزینهٔ لغوشدهٔ بازیابی‌نشده": "Unrecovered cancelled cost",
+  "برای جزئیات، یکی از ستون‌ها را انتخاب کنید.":
+      "Select a bar to see exact amounts.",
   "دفترها باز نشدند": "Could not open workspaces",
   "تلاش مجدد": "Retry",
   "نام دفتر جدید": "New workspace name",
@@ -283,4 +312,49 @@ const Map<String, String> workspaceEnglish = {
   "بالا بردن": "Move up",
   "پایین بردن": "Move down",
   "ذخیرهٔ ترتیب": "Save order",
+  "حداقل یک مبلغ از اعتبار را تخصیص دهید.": "Allocate at least some credit.",
+  "مجموع تخصیص بیشتر از اعتبار موجود است.":
+      "Total allocation exceeds available credit.",
+  "حساب و ارز پرداخت کارمزد را انتخاب کنید.":
+      "Select the fee payment account and currency.",
+  "کارمزد جداگانه از {0} کسر می‌شود:": "Separate fee deducted from {0}:",
+  "کارمزد تبدیل ارز (اختیاری)": "Exchange fee (optional)",
+  "فقط کارمزدی را ثبت کنید که جداگانه پرداخت شده است؛ از مبالغ تبدیل کم نمی‌شود.":
+      "Enter only a separately paid fee; it is not deducted from the specified exchange amounts.",
+  "حساب پرداخت کارمزد": "Fee payment account",
+  "ارز کارمزد": "Fee currency",
+  "مبلغ کارمزد": "Fee amount",
+  "اعتبار موجود طرف‌حساب را به خریدها تخصیص دهید؛ هیچ پول تازه‌ای جابه‌جا نمی‌شود.":
+      "Apply existing counterparty credit to purchases; no new money is moved.",
+  "اعتبار قابل تخصیص: {0}": "Available credit: {0}",
+  "اعتبار قابل تخصیص یا خرید تسویه‌نشده‌ای وجود ندارد.":
+      "No available credit or unsettled purchase.",
+  "مجموع اعتبار انتخاب‌شده: {0}": "Selected credit total: {0}",
+  "انتخاب خریدهای قابل تسویه": "Select purchases to settle",
+  "تنها بخش انتخاب‌شده از سهم {0} لغو می‌شود؛ بازگشت پول واقعی جدا ثبت می‌شود.":
+      "Only the selected portion of {0}’s share is cancelled; actual refunds are recorded separately.",
+  "کارمزد تبدیل ارز: {0}": "Exchange fee: {0}",
+  "جزئیات تخصیص اعتبار": "Credit allocation details",
+  "تخصیص #{0} • {1}\nخرید #{2} / سهم #{3}\nاعتبار #{4} • مبلغ {5}\nسود قطعی {6}":
+      "Allocation #{0} • {1}\nPurchase #{2} / share #{3}\nCredit #{4} • Amount {5}\nRealized profit {6}",
+  "تخصیص در رویداد #{0} آزاد شده است.": "Allocation released by event #{0}.",
+  "بهای خرید باقیمانده: {0}\nمبلغ فروش باقیمانده: {1}\nماندهٔ قابل بازپرداخت فروشگاه: {2}":
+      "Remaining purchase cost: {0}\nRemaining sale amount: {1}\nRemaining merchant refund: {2}",
+  "لغو بخشی از سهم": "Partially cancel share",
+  "مبلغ لغو باید در محدودهٔ باقی‌مانده باشد و هر دو مقدار نمی‌توانند صفر باشند.":
+      "Cancelled amounts must be within the remaining portions and cannot both be zero.",
+  "حداکثر: {0}": "Maximum: {0}",
+  "بخش لغوشدهٔ بهای خرید و مبلغ فروش را وارد کنید؛ مبلغی از بانک جابه‌جا نمی‌شود.":
+      "Enter the cancelled purchase cost and sale amount; no bank money is moved.",
+  "بهای خرید لغوشده": "Cancelled purchase cost",
+  "مبلغ فروش لغوشده": "Cancelled sale amount",
+  "مبلغ بازپرداخت باید مثبت و حداکثر برابر ماندهٔ قابل بازپرداخت باشد.":
+      "Refund must be positive and no greater than the remaining refundable amount.",
+  "ماندهٔ قابل بازپرداخت: {0}": "Remaining refundable amount: {0}",
+  "خرید #{0} / سهم #{1}": "Purchase #{0} / share #{1}",
+  "خرید بدون عنوان": "Untitled purchase",
+  "مبلغ تسویه‌شده": "Settled amount",
+  "ماندهٔ قابل تسویه": "Outstanding balance",
+  "مبلغ تخصیص": "Allocation amount",
+  "مبالغ پس از لغو بخشی از سهم": "Amounts after partial cancellation",
 };

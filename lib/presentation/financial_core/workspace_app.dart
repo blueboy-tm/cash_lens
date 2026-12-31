@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:cash_lens/logic/financial_core/ledger.dart';
 import 'package:cash_lens/logic/financial_core/ledger_labels.dart';
@@ -19,13 +21,22 @@ import 'workspace_window_appearance.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 part 'workspace_forms.dart';
+part 'workspace_reports.dart';
 
 String _tr(BuildContext context, String key, [List<Object?> args = const []]) =>
     WorkspacePreferencesScope.of(context).translate(key, args);
 String _date(BuildContext context, DateTime value, {bool time = true}) =>
     WorkspacePreferencesScope.of(context).date(value, time: time);
 
-const _workspaceLocales = [Locale('fa'), Locale('en'), Locale('tr')];
+const _workspaceLocales = [
+  Locale('fa'),
+  Locale('en'),
+  Locale('tr'),
+  Locale('ar'),
+  Locale('de'),
+  Locale('es'),
+  Locale('fr'),
+];
 
 ThemeData _workspaceTheme({required bool dark}) {
   final base = dark ? CashLensTheme.dark() : CashLensTheme.light();
@@ -187,6 +198,7 @@ class _LedgerCatalogAppState extends State<LedgerCatalogApp> {
     final active = state?.active;
     if (active == null) {
       return MaterialApp(
+          title: 'Cash Lens',
           locale: preferences.materialLocale,
           supportedLocales: _workspaceLocales,
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -206,8 +218,10 @@ class _LedgerCatalogAppState extends State<LedgerCatalogApp> {
                               child: Text(preferences.translate("تلاش مجدد"))),
                         ]))));
     }
+    final legacy = p.join(widget.catalog.documents, 'cash_lens.sqlite');
     return LedgerWorkspaceApp(
         key: ValueKey(active.id),
+        legacySource: File(legacy).existsSync() ? legacy : null,
         repository: WorkspaceRepository(active.directory),
         workspaceName: active.name,
         preferences: preferences,
@@ -599,11 +613,13 @@ class LedgerWorkspaceApp extends StatefulWidget {
       required this.repository,
       this.workspaceName = 'دفتر جدید',
       this.onManage,
+      this.legacySource,
       this.preferences});
   final WorkspaceRepository repository;
   final String workspaceName;
   final Future<void> Function(BuildContext)? onManage;
   final WorkspacePreferences? preferences;
+  final String? legacySource;
 
   @override
   State<LedgerWorkspaceApp> createState() => _LedgerWorkspaceAppState();
@@ -624,7 +640,7 @@ class _LedgerWorkspaceAppState extends State<LedgerWorkspaceApp> {
         child: ListenableBuilder(
             listenable: preferences,
             builder: (context, _) => MaterialApp(
-                  title: 'Cash Lens • ${widget.workspaceName}',
+                  title: 'Cash Lens',
                   debugShowCheckedModeBanner: false,
                   theme: _workspaceTheme(dark: false),
                   darkTheme: _workspaceTheme(dark: true),
@@ -637,6 +653,7 @@ class _LedgerWorkspaceAppState extends State<LedgerWorkspaceApp> {
                   home: WorkspaceHome(
                       repository: widget.repository,
                       workspaceName: widget.workspaceName,
+                      legacySource: widget.legacySource,
                       onManage: widget.onManage),
                 )),
       );
@@ -647,10 +664,12 @@ class WorkspaceHome extends StatefulWidget {
       {super.key,
       required this.repository,
       this.workspaceName = 'دفتر جدید',
+      this.legacySource,
       this.onManage});
   final WorkspaceRepository repository;
   final String workspaceName;
   final Future<void> Function(BuildContext)? onManage;
+  final String? legacySource;
   @override
   State<WorkspaceHome> createState() => _WorkspaceHomeState();
 }
@@ -712,11 +731,14 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
     });
   }
 
-  Future<void> _migrate() async {
-    final chosen = await FilePicker.platform.pickFiles(
-        dialogTitle: _tr(context, "انتخاب نسخهٔ پشتیبان قدیمی"),
-        type: FileType.any);
-    final path = chosen?.files.single.path;
+  Future<void> _migrate([String? existingSource]) async {
+    final path = existingSource ??
+        (await FilePicker.platform.pickFiles(
+                dialogTitle: _tr(context, "انتخاب نسخهٔ پشتیبان قدیمی"),
+                type: FileType.any))
+            ?.files
+            .single
+            .path;
     if (path == null || !mounted) return;
     await _run(() async {
       final accounts = await repo
@@ -956,6 +978,14 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
           label: Text(d.accounts.isEmpty
               ? _tr(context, "افزودن حساب")
               : _tr(context, "ثبت تراکنش"))),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+          onPressed: _busy
+              ? null
+              : () => Navigator.of(context).push<void>(MaterialPageRoute(
+                  builder: (_) => _ReportsScreen(repository: repo, data: d))),
+          icon: const Icon(Icons.bar_chart),
+          label: Text(_tr(context, 'گزارش‌ها'))),
       const SizedBox(height: 12),
       for (final c in [
         ...d.currencies.where((c) => c.code == d.defaultCurrency),
@@ -979,35 +1009,41 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
                     _money(d.positions[c.code]!.payable, c.code),
                     color: _balanceColor(context, -1)),
               const Divider(),
-              _value(_tr(context, "درآمد مستقیم"),
-                  _money(d.reports[c.code]!.income, c.code),
-                  color: _balanceColor(context, d.reports[c.code]!.income)),
-              if (d.reports[c.code]!.expectedMargin != 0 ||
-                  d.reports[c.code]!.realizedMargin != 0) ...[
-                _value(_tr(context, "سود خرید مورد انتظار"),
-                    _money(d.reports[c.code]!.expectedMargin, c.code)),
-                _value(_tr(context, "سود خرید قطعی"),
-                    _money(d.reports[c.code]!.realizedMargin, c.code),
-                    color: _balanceColor(
-                        context, d.reports[c.code]!.realizedMargin)),
-              ],
-              if (d.reports[c.code]!.realizedFx != 0)
-                _value(_tr(context, "سود یا زیان تبدیل"),
-                    _money(d.reports[c.code]!.realizedFx, c.code),
-                    color:
-                        _balanceColor(context, d.reports[c.code]!.realizedFx)),
-              const Divider(),
-              _value(_tr(context, "کل عایدی قطعی"),
-                  _money(d.reports[c.code]!.realizedEarnings, c.code),
-                  color: _balanceColor(
-                      context, d.reports[c.code]!.realizedEarnings)),
-              _value(_tr(context, "هزینه"),
-                  _money(d.reports[c.code]!.expense, c.code),
-                  color: _balanceColor(context, -d.reports[c.code]!.expense)),
-              _value(_tr(context, "خالص پس از هزینه"),
-                  _money(d.reports[c.code]!.realizedNet, c.code),
-                  color:
-                      _balanceColor(context, d.reports[c.code]!.realizedNet)),
+              if (d.reports[c.code] case final report?) ...[
+                _value(
+                    _tr(context, "درآمد مستقیم"), _money(report.income, c.code),
+                    color: _balanceColor(context, report.income)),
+                if (report.expectedMargin != 0 ||
+                    report.realizedMargin != 0) ...[
+                  _value(_tr(context, "سود خرید مورد انتظار"),
+                      _money(report.expectedMargin, c.code)),
+                  _value(_tr(context, "سود خرید قطعی"),
+                      _money(report.realizedMargin, c.code),
+                      color: _balanceColor(context, report.realizedMargin)),
+                ],
+                if (report.realizedFx != 0)
+                  _value(_tr(context, "سود یا زیان تبدیل"),
+                      _money(report.realizedFx, c.code),
+                      color: _balanceColor(context, report.realizedFx)),
+                const Divider(),
+                _value(_tr(context, "کل عایدی قطعی"),
+                    _money(report.realizedEarnings, c.code),
+                    color: _balanceColor(context, report.realizedEarnings)),
+                _value(_tr(context, "هزینه"), _money(report.expense, c.code),
+                    color: _balanceColor(context, -report.expense)),
+                _value(_tr(context, "خالص پس از هزینه"),
+                    _money(report.realizedNet, c.code),
+                    color: _balanceColor(context, report.realizedNet)),
+              ] else
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    _tr(context,
+                        'مبلغ گزارش از محدودهٔ پشتیبانی‌شده خارج است. دوره یا دسته‌بندی دیگری را انتخاب کنید.'),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
             ])),
       const SizedBox(height: 12),
       OutlinedButton(
@@ -1111,6 +1147,67 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
           ),
       ];
 
+  Future<void> _about() async {
+    // The packaged version is authoritative; the v2 release version also
+    // covers previews and widget tests without an installed platform plugin.
+    var version = '2.0.0';
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (info.version.isNotEmpty) version = info.version;
+    } catch (_) {}
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        Future<void> openLink(String url) async {
+          try {
+            if (await launchUrl(Uri.parse(url),
+                mode: LaunchMode.externalApplication)) {
+              return;
+            }
+          } catch (_) {}
+          if (mounted && dialogContext.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(_tr(context, 'پیوند باز نشد.'))));
+          }
+        }
+
+        return AlertDialog(
+          scrollable: true,
+          title: Text(_tr(dialogContext, 'دربارهٔ برنامه')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.account_balance_wallet_outlined, size: 48),
+              const SizedBox(height: 12),
+              Text('Cash Lens',
+                  style: Theme.of(dialogContext).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Text(_tr(dialogContext, 'نسخه: {0}', [version])),
+              const SizedBox(height: 16),
+              Text(_tr(dialogContext, 'طراحی و توسعه: ارشیا ایهامی'),
+                  textAlign: TextAlign.center),
+              const SizedBox(height: 8),
+              for (final url in const [
+                'https://github.com/blueboy-tm',
+                'https://t.me/blueboy_tm'
+              ])
+                TextButton(
+                  onPressed: () => openLink(url),
+                  child: Text(url, textDirection: TextDirection.ltr),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(_tr(dialogContext, 'بستن'))),
+          ],
+        );
+      },
+    );
+  }
+
   List<Widget> _settings() => [
         _displaySettings(context, enabled: !_busy),
         const SizedBox(height: 12),
@@ -1156,7 +1253,7 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
             icon: const Icon(Icons.add),
             label: Text(_tr(context, "افزودن دسته‌بندی"))),
         const SizedBox(height: 12),
-        if (repo.hasArchive)
+        if (repo.hasArchive) ...[
           OutlinedButton.icon(
               onPressed: _busy
                   ? null
@@ -1164,15 +1261,20 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
                       builder: (_) => _ArchiveScreen(repository: repo))),
               icon: const Icon(Icons.archive_outlined),
               label: Text(_tr(context, "آرشیو قدیمی (فقط خواندنی)"))),
+          const SizedBox(height: 8),
+        ],
         OutlinedButton.icon(
             onPressed: _busy ? null : () => _export(),
             icon: const Icon(Icons.save_alt),
             label: Text(_tr(context, "گرفتن فایل پشتیبان دفتر"))),
-        if (repo.hasArchive)
+        const SizedBox(height: 8),
+        if (repo.hasArchive) ...[
           OutlinedButton.icon(
               onPressed: _busy ? null : () => _export(legacy: true),
               icon: const Icon(Icons.archive_outlined),
               label: Text(_tr(context, "گرفتن فایل پشتیبان آرشیو"))),
+          const SizedBox(height: 8),
+        ],
         OutlinedButton.icon(
             onPressed: _busy
                 ? null
@@ -1186,6 +1288,11 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
                     }),
             icon: const Icon(Icons.verified_outlined),
             label: Text(_tr(context, "بررسی سلامت دفتر"))),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+            onPressed: _busy ? null : _about,
+            icon: const Icon(Icons.info_outline),
+            label: Text(_tr(context, 'دربارهٔ برنامه'))),
       ];
 
   @override
@@ -1255,6 +1362,13 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
                                   ? null
                                   : () => _addCurrency(first: true),
                               child: Text(_tr(context, "شروع دفتر جدید"))),
+                          if (widget.legacySource != null)
+                            OutlinedButton(
+                                onPressed: _busy || repo.exists
+                                    ? null
+                                    : () => _migrate(widget.legacySource),
+                                child: Text(_tr(context,
+                                    'بازبینی و وارد کردن اطلاعات نسخهٔ قدیمی موجود'))),
                           OutlinedButton(
                               onPressed: _busy || repo.exists ? null : _migrate,
                               child:
@@ -1491,6 +1605,80 @@ class _StatementScreenState extends State<_StatementScreen> {
     }
   }
 
+  Widget _balanceSummary() {
+    final theme = Theme.of(context);
+    final amount = _overview?.balances[_currency] ?? 0;
+    final estimate = _overview?.estimates[_currency];
+    return Card(
+      key: const ValueKey('statement-balance-summary'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 16,
+              runSpacing: 8,
+              children: [
+                Text(
+                  _balanceLabel(context, widget.account.kind, amount),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                Text(
+                  formatLedgerAmount(amount, _spec),
+                  textDirection: TextDirection.ltr,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    color: _balanceColor(context, amount),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            if (estimate != null) ...[
+              const SizedBox(height: 12),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_tr(context,
+                          "معادل تقریبی بر اساس آخرین تبدیل این حساب: {0}", [
+                        formatLedgerAmount(
+                          estimate.minor,
+                          widget.data.currencies.firstWhere(
+                            (c) => c.code == estimate.currency,
+                          ),
+                        ),
+                      ])),
+                      const SizedBox(height: 4),
+                      Text(
+                        _tr(context, "نرخ تاریخی، نه ماندهٔ ارزی واقعی • {0}",
+                            [_date(context, estimate.date)]),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(title: Text(widget.account.name), actions: [
@@ -1559,58 +1747,7 @@ class _StatementScreenState extends State<_StatementScreen> {
                               }
                             }),
                       const SizedBox(height: 8),
-                      if (_overview?.balances.containsKey(_currency) == true)
-                        Card(
-                            child: Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Text(_balanceLabel(
-                                          context,
-                                          widget.account.kind,
-                                          _overview!.balances[_currency]!)),
-                                      Text(
-                                          formatLedgerAmount(
-                                              _overview!.balances[_currency]!,
-                                              _spec),
-                                          textDirection: TextDirection.ltr,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleLarge
-                                              ?.copyWith(
-                                                  color: _balanceColor(
-                                                      context,
-                                                      _overview!.balances[
-                                                          _currency]!),
-                                                  fontWeight: FontWeight.w700)),
-                                      if (_overview!.estimates[_currency]
-                                          case final estimate?) ...[
-                                        const SizedBox(height: 4),
-                                        Text(_tr(
-                                            context,
-                                            "معادل تقریبی بر اساس آخرین تبدیل این حساب: {0}",
-                                            [
-                                              formatLedgerAmount(
-                                                  estimate.minor,
-                                                  widget.data.currencies
-                                                      .firstWhere((c) =>
-                                                          c.code ==
-                                                          estimate.currency))
-                                            ])),
-                                        Text(
-                                            _tr(
-                                                context,
-                                                "نرخ تاریخی، نه ماندهٔ ارزی واقعی • {0}",
-                                                [
-                                                  _date(context, estimate.date)
-                                                ]),
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall),
-                                      ],
-                                    ]))),
+                      _balanceSummary(),
                       const SizedBox(height: 8),
                       TextField(
                           decoration: InputDecoration(

@@ -50,6 +50,22 @@ void main() {
       restored.update(dateLanguage: 'en');
       expect(restored.date(DateTime(2026, 2, 3, 8, 2, 1)),
           '3 February 2026 08:02:01');
+      for (final locale in [
+        ('ar', 'أغسطس'),
+        ('de', 'August'),
+        ('es', 'agosto'),
+        ('fr', 'août'),
+      ]) {
+        restored.update(language: locale.$1, dateLanguage: locale.$1);
+        expect(restored.date(DateTime(2026, 8, 12, 16, 31, 5)),
+            contains(locale.$2));
+        final reopened = WorkspacePreferences(documents: temp.path);
+        expect(reopened.language, locale.$1);
+        expect(reopened.dateLanguage, locale.$1);
+        reopened.dispose();
+      }
+      restored.update(dateLanguage: 'en');
+
       restored.update(namedMonths: false, themeMode: ThemeMode.system);
       expect(
           restored.date(DateTime(2026, 2, 3, 8, 2, 1)), '2026-02-03 08:02:01');
@@ -121,6 +137,27 @@ void main() {
       expect(prefs.dateLanguage, 'tr');
       expect(Directionality.of(tester.element(find.byType(NavigationBar))),
           TextDirection.ltr);
+      for (final option in [
+        ('العربية', 'ar', TextDirection.rtl),
+        ('Deutsch', 'de', TextDirection.ltr),
+        ('Español', 'es', TextDirection.ltr),
+        ('Français', 'fr', TextDirection.ltr),
+      ]) {
+        await choose(tester, 'زبان برنامه', option.$1);
+        expect(prefs.language, option.$2);
+        expect(prefs.dateLanguage, 'tr');
+        expect(Directionality.of(tester.element(find.byType(NavigationBar))),
+            option.$3);
+        expect(find.text(prefs.translate('تنظیمات')), findsWidgets);
+        expect(tester.takeException(), isNull);
+        await tester.binding.setSurfaceSize(const Size(320, 640));
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.binding.setSurfaceSize(const Size(440, 900));
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+        await tester.pumpAndSettle();
+      }
       await choose(tester, 'زبان برنامه', 'English');
       await tester.tap(find.text('Accounts'));
       await tester.pumpAndSettle();

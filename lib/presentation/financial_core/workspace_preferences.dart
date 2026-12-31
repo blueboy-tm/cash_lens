@@ -8,6 +8,10 @@ import 'package:path/path.dart' as p;
 
 import 'workspace_translations_en.dart';
 import 'workspace_translations_extra.dart';
+import 'workspace_translations_ar.dart';
+import 'workspace_translations_de.dart';
+import 'workspace_translations_es.dart';
+import 'workspace_translations_fr.dart';
 
 /// Application display settings, intentionally separate from financial data,
 /// the workspace catalogue, and exported/restored ledger files.
@@ -51,11 +55,19 @@ class WorkspacePreferences extends ChangeNotifier {
     'en': 'English',
     'tr': 'Türkçe',
     'ku': 'Kurdî (Kurmancî)',
+    'ar': 'العربية',
+    'de': 'Deutsch',
+    'es': 'Español',
+    'fr': 'Français',
   };
   static const dateLanguages = {
     'fa': 'فارسی',
     'en': 'English',
     'tr': 'Türkçe',
+    'ar': 'العربية',
+    'de': 'Deutsch',
+    'es': 'Español',
+    'fr': 'Français',
   };
 
   // Flutter's built-in pickers have no Kurmanji material locale; custom app
@@ -66,6 +78,10 @@ class WorkspacePreferences extends ChangeNotifier {
       'en' => workspaceEnglish,
       'tr' => workspaceTurkish,
       'ku' => workspaceKurmanji,
+      'ar' => workspaceArabic,
+      'de' => workspaceGerman,
+      'es' => workspaceSpanish,
+      'fr' => workspaceFrench,
       _ => const <String, String>{},
     };
     var result = dictionary[key] ?? key;

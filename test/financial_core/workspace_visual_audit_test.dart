@@ -91,6 +91,16 @@ void main() {
         await tester.pumpWidget(LedgerWorkspaceApp(repository: repo));
         await settle(tester);
         expect(tester.takeException(), isNull);
+        await tester.tap(find.text('تنظیمات'));
+        await tester.pumpAndSettle();
+        final backup =
+            find.widgetWithText(OutlinedButton, 'گرفتن فایل پشتیبان دفتر');
+        final audit = find.widgetWithText(OutlinedButton, 'بررسی سلامت دفتر');
+        await tester.scrollUntilVisible(audit, 200,
+            scrollable: find.byType(Scrollable).first);
+        expect(tester.getRect(audit).top - tester.getRect(backup).bottom,
+            greaterThanOrEqualTo(8));
+        expect(tester.takeException(), isNull);
         await tester.tap(find.text('حساب‌ها'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
@@ -118,6 +128,13 @@ void main() {
         await settle(tester);
         expect(tester.takeException(), isNull);
         expect(find.text('طلب من'), findsWidgets);
+        final summary = find.byKey(const ValueKey('statement-balance-summary'));
+        expect(summary, findsOneWidget);
+        expect(find.descendant(of: summary, matching: find.byType(Wrap)),
+            findsOneWidget);
+        expect(
+            find.descendant(of: summary, matching: find.text('5,250.00 TRY')),
+            findsOneWidget);
         await tester.tap(find.text('ثبت تراکنش'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('عملیات بیشتر'));

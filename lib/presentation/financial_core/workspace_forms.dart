@@ -1,5 +1,16 @@
 part of 'workspace_app.dart';
 
+const _formTileShape =
+    RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(12)));
+
+/// Give tappable tiles their own clipped ink surface. Padding on a parent
+/// card is not enough to prevent square hover/ripple painting inside it.
+Widget _roundedFormTile(Widget child) => Material(
+    color: Colors.transparent,
+    shape: _formTileShape,
+    clipBehavior: Clip.antiAlias,
+    child: child);
+
 DateTime _changeDate(DateTime original, DateTime selected) => DateTime(
     selected.year,
     selected.month,
@@ -34,6 +45,9 @@ Widget _timeTile(
               }
             },
     );
+
+bool _decimalComma(BuildContext context) => const {'de', 'es', 'fr', 'tr'}
+    .contains(WorkspacePreferencesScope.of(context).language);
 
 String? _amountError(
     BuildContext context, int precision, bool signed, String text) {
@@ -447,6 +461,7 @@ class _MigrationScreenState extends State<_MigrationScreen> {
                               textDirection: TextDirection.ltr,
                               inputFormatters: [
                                 LedgerAmountFormatter(
+                                    decimalComma: _decimalComma(context),
                                     precision: currencies
                                             .where((c) => c.code == r.currency)
                                             .firstOrNull
@@ -524,6 +539,13 @@ class _OperationScreenState extends State<_OperationScreen> {
   bool busy = false;
   final String _submissionId = _requestId();
   Map<int, int>? allocations;
+  int? _availableCredit;
+  bool includeFee = false;
+  int? feeAccount;
+  String? feeCurrency;
+  final feeAmount = TextEditingController();
+  List<LedgerAccount> get _ownedAccounts =>
+      widget.data.accounts.where((a) => a.kind == AccountKind.owned).toList();
   bool _hasOpenPurchases = false;
   int _allocationGeneration = 0;
   @override
@@ -538,10 +560,12 @@ class _OperationScreenState extends State<_OperationScreen> {
   bool get split =>
       const ['transfer', 'exchange', 'purchase'].contains(command);
   List<LedgerAccount> get _sources => widget.data.accounts
-      .where((a) => const ['income', 'expense', 'purchase', 'creditReturn']
-              .contains(command)
-          ? a.kind == AccountKind.owned
-          : true)
+      .where((a) => command == 'allocate'
+          ? a.kind == AccountKind.counterparty
+          : const ['income', 'expense', 'purchase', 'creditReturn']
+                  .contains(command)
+              ? a.kind == AccountKind.owned
+              : true)
       .toList();
   List<LedgerAccount> get _targets => widget.data.accounts
       .where((a) => command == 'purchase' || command == 'creditReturn'
@@ -554,6 +578,7 @@ class _OperationScreenState extends State<_OperationScreen> {
   void dispose() {
     amount.dispose();
     label.dispose();
+    feeAmount.dispose();
     for (final r in rows) {
       r.dispose();
     }
@@ -565,8 +590,14 @@ class _OperationScreenState extends State<_OperationScreen> {
       command = value;
       allocations = null;
       error = null;
+      includeFee = false;
+      feeAccount = null;
+      feeCurrency = null;
+      feeAmount.clear();
       if (!_sources.any((a) => a.id == account)) {
-        account = _sources.isEmpty ? null : _sources.first.id;
+        final selected = _sources.firstOrNull;
+        account = selected?.id;
+        currency = selected?.defaultCurrency ?? currency;
       }
       for (final r in rows) {
         r.account = null;
@@ -579,44 +610,110 @@ class _OperationScreenState extends State<_OperationScreen> {
   }
 
   bool get _canAllocate =>
-      const ['transfer', 'exchange'].contains(command) &&
+      const ['transfer', 'exchange', 'allocate'].contains(command) &&
       widget.data.accounts
           .any((a) => a.id == account && a.kind == AccountKind.counterparty);
 
   Future<void> _checkAllocations() async {
     final generation = ++_allocationGeneration;
-    if (mounted) setState(() => _hasOpenPurchases = false);
+    if (mounted) {
+      setState(() {
+        _hasOpenPurchases = false;
+        _availableCredit = null;
+      });
+    }
     if (!_canAllocate || account == null) return;
+    final retained = command == 'allocate';
     try {
-      final values = await widget.repository.call<List<ObligationStatus>>(
-          'obligations', {'account': account, 'currency': currency});
-      if (mounted && generation == _allocationGeneration) {
-        setState(() => _hasOpenPurchases = values
-            .any((a) => a.outstanding > 0 && !a.cancelled && !a.corrected));
+      final List<ObligationStatus> values;
+      int? available;
+      final position = {'account': account, 'currency': currency};
+      if (retained) {
+        final overview = await widget.repository
+            .call<({int available, List<ObligationStatus> obligations})>(
+                'creditAllocationOverview', position);
+        available = overview.available;
+        values = overview.obligations;
+      } else {
+        values = await widget.repository
+            .call<List<ObligationStatus>>('obligations', position);
       }
-    } catch (_) {
-      /* Optional UI; normal automatic allocation remains available. */
+      if (mounted && generation == _allocationGeneration) {
+        setState(() {
+          _availableCredit = available;
+          _hasOpenPurchases = values
+              .any((a) => a.outstanding > 0 && !a.cancelled && !a.corrected);
+        });
+      }
+    } catch (e) {
+      if (retained && mounted && generation == _allocationGeneration) {
+        setState(() => error = e.toString());
+      }
+      // For payment transfers, normal automatic allocation remains available.
     }
   }
 
   Future<void> _manualAllocation() async {
     if (account == null) return;
+    final generation = _allocationGeneration;
+    final retained = command == 'allocate';
+    final position = {'account': account, 'currency': currency};
     try {
-      final values = await widget.repository.call<List<ObligationStatus>>(
-          'obligations', {'account': account, 'currency': currency});
-      if (!mounted) return;
+      final List<ObligationStatus> values;
+      int? available;
+      if (retained) {
+        final overview = await widget.repository
+            .call<({int available, List<ObligationStatus> obligations})>(
+                'creditAllocationOverview', position);
+        available = overview.available;
+        values = overview.obligations;
+      } else {
+        values = await widget.repository
+            .call<List<ObligationStatus>>('obligations', position);
+      }
+      if (!mounted || generation != _allocationGeneration) return;
+      final open = values
+          .where((a) => a.outstanding > 0 && !a.cancelled && !a.corrected)
+          .toList();
+      if (retained) {
+        setState(() {
+          _availableCredit = available;
+          _hasOpenPurchases = open.isNotEmpty;
+        });
+        if (available! <= 0 || open.isEmpty) return;
+      }
       final result = await showDialog<Map<int, int>>(
           context: context,
           builder: (_) => _AllocationDialog(
-              obligations: values
-                  .where(
-                      (a) => a.outstanding > 0 && !a.cancelled && !a.corrected)
-                  .toList(),
-              currency: _spec(currency)));
-      if (result != null && mounted) setState(() => allocations = result);
+              obligations: open,
+              currency: _spec(currency),
+              maxTotal: available,
+              initial: allocations));
+      if (result != null && mounted && generation == _allocationGeneration) {
+        setState(() => allocations = result);
+      }
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted && generation == _allocationGeneration) {
+        setState(() => error = e.toString());
+      }
     }
+  }
+
+  void _toggleFee(bool enabled) {
+    setState(() {
+      includeFee = enabled;
+      if (enabled) {
+        final payer =
+            _ownedAccounts.where((a) => a.id == account).firstOrNull ??
+                _ownedAccounts.firstOrNull;
+        feeAccount = payer?.id;
+        feeCurrency = payer?.defaultCurrency ?? currency;
+      } else {
+        feeAccount = null;
+        feeCurrency = null;
+        feeAmount.clear();
+      }
+    });
   }
 
   Widget _accountPicker(int? selected, List<LedgerAccount> choices,
@@ -658,6 +755,7 @@ class _OperationScreenState extends State<_OperationScreen> {
           textDirection: TextDirection.ltr,
           inputFormatters: [
             LedgerAmountFormatter(
+                decimalComma: _decimalComma(context),
                 precision: precision ?? _spec(code ?? currency).exponent,
                 signed: signed)
           ],
@@ -747,7 +845,18 @@ class _OperationScreenState extends State<_OperationScreen> {
         return normalized;
       }
 
-      if (!split || (command == 'purchase' && amount.text.trim().isNotEmpty)) {
+      if (command == 'allocate') {
+        final selected = allocations;
+        if (selected == null || selected.isEmpty) {
+          throw StateError(
+              _tr(context, 'حداقل یک مبلغ از اعتبار را تخصیص دهید.'));
+        }
+        if (MinorUnits.sum(selected.values) > (_availableCredit ?? 0)) {
+          throw StateError(
+              _tr(context, 'مجموع تخصیص بیشتر از اعتبار موجود است.'));
+        }
+      } else if (!split ||
+          (command == 'purchase' && amount.text.trim().isNotEmpty)) {
         args['amount'] = numText(amount, currency,
             signed: command == 'opening', zero: command == 'purchase');
       }
@@ -809,6 +918,19 @@ class _OperationScreenState extends State<_OperationScreen> {
         }
       }
       if (command == 'exchange') {
+        if (includeFee) {
+          if (feeAccount == null || feeCurrency == null) {
+            throw StateError(
+                _tr(context, 'حساب و ارز پرداخت کارمزد را انتخاب کنید.'));
+          }
+          args['fee'] = (
+            account: feeAccount!,
+            currency: feeCurrency!,
+            amount: numText(feeAmount, feeCurrency!)
+          );
+        }
+        final fee =
+            args['fee'] as ({int account, String currency, String amount})?;
         final targets = args['targets'] as List<
             ({
               int account,
@@ -860,6 +982,22 @@ class _OperationScreenState extends State<_OperationScreen> {
                                   const TextStyle(fontWeight: FontWeight.bold)),
                           const Divider(),
                         ],
+                        if (fee != null) ...[
+                          Text(_tr(
+                              context, 'کارمزد جداگانه از {0} کسر می‌شود:', [
+                            widget.data.accounts
+                                .firstWhere((a) => a.id == fee.account)
+                                .name
+                          ])),
+                          Text(
+                              formatLedgerAmount(
+                                  _spec(fee.currency).parse(fee.amount),
+                                  _spec(fee.currency)),
+                              textDirection: TextDirection.ltr,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold)),
+                          const Divider(),
+                        ],
                         Text(_tr(context,
                             "لطفاً هر دو مبلغ و ارز را قبل از ثبت بررسی کنید.")),
                       ])),
@@ -897,6 +1035,7 @@ class _OperationScreenState extends State<_OperationScreen> {
               children: [
                 Text(_tr(context, "نوع تراکنش"),
                     style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 10),
                 Wrap(
                     alignment: WrapAlignment.start,
                     spacing: 8,
@@ -929,40 +1068,48 @@ class _OperationScreenState extends State<_OperationScreen> {
                                 : null),
                     ]),
                 const SizedBox(height: 12),
-                ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    childrenPadding: const EdgeInsets.only(bottom: 8),
-                    expandedAlignment: AlignmentDirectional.centerStart,
-                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                    title: Text(_tr(context, "عملیات بیشتر")),
-                    initiallyExpanded: !const [
-                      'income',
-                      'expense',
-                      'transfer',
-                      'opening'
-                    ].contains(command),
-                    children: [
-                      SizedBox(
-                          width: double.infinity,
-                          child: Wrap(
-                              alignment: WrapAlignment.start,
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final value in [
-                                  'purchase',
-                                  if (widget.data.currencies.length > 1)
-                                    'exchange',
-                                  'creditReturn'
-                                ])
-                                  ChoiceChip(
-                                      label: Text(value == 'purchase'
-                                          ? _kindLabel(context, 'charge')
-                                          : _kindLabel(context, value)),
-                                      selected: command == value,
-                                      onSelected: (_) => _switch(value)),
-                              ]))
-                    ]),
+                ListTileTheme.merge(
+                    shape: _formTileShape,
+                    child: ExpansionTile(
+                        shape: _formTileShape,
+                        collapsedShape: _formTileShape,
+                        clipBehavior: Clip.antiAlias,
+                        tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                        childrenPadding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+                        expandedAlignment: AlignmentDirectional.centerStart,
+                        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                        title: Text(_tr(context, "عملیات بیشتر")),
+                        initiallyExpanded: !const [
+                          'income',
+                          'expense',
+                          'transfer',
+                          'opening'
+                        ].contains(command),
+                        children: [
+                          SizedBox(
+                              width: double.infinity,
+                              child: Wrap(
+                                  alignment: WrapAlignment.start,
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final value in [
+                                      'purchase',
+                                      if (widget.data.currencies.length > 1)
+                                        'exchange',
+                                      'creditReturn',
+                                      if (widget.data.accounts.any((a) =>
+                                          a.kind == AccountKind.counterparty))
+                                        'allocate',
+                                    ])
+                                      ChoiceChip(
+                                          label: Text(value == 'purchase'
+                                              ? _kindLabel(context, 'charge')
+                                              : _kindLabel(context, value)),
+                                          selected: command == value,
+                                          onSelected: (_) => _switch(value)),
+                                  ]))
+                        ])),
                 const SizedBox(height: 12),
                 _accountPicker(account, _sources, (value) {
                   setState(() {
@@ -999,12 +1146,15 @@ class _OperationScreenState extends State<_OperationScreen> {
                   }, _tr(context, "ارز"),
                       ValueKey('source-currency-$currency')),
                 ],
-                const SizedBox(height: 12),
-                TextField(
-                    controller: label,
-                    decoration: InputDecoration(
-                        labelText: _tr(context, "عنوان یا توضیح (اختیاری)"))),
-                if (!split || command == 'purchase') ...[
+                if (command != 'allocate') ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                      controller: label,
+                      decoration: InputDecoration(
+                          labelText: _tr(context, "عنوان یا توضیح (اختیاری)"))),
+                ],
+                if (command != 'allocate' &&
+                    (!split || command == 'purchase')) ...[
                   const SizedBox(height: 12),
                   _number(
                       amount,
@@ -1198,14 +1348,19 @@ class _OperationScreenState extends State<_OperationScreen> {
                                         ? _tr(context, "بهای خرید")
                                         : _tr(context, "مبلغ انتقال")),
                                 if (command == 'purchase') ...[
-                                  SwitchListTile(
+                                  const SizedBox(height: 8),
+                                  _roundedFormTile(SwitchListTile(
+                                      shape: _formTileShape,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                              horizontal: 8),
                                       value: rows[i].percent,
                                       onChanged: (v) => setState(() {
                                             rows[i].percent = v;
                                             rows[i].second.clear();
                                           }),
                                       title: Text(
-                                          _tr(context, "محاسبه با درصد سود"))),
+                                          _tr(context, "محاسبه با درصد سود")))),
                                   const SizedBox(height: 12),
                                   _number(
                                       rows[i].second,
@@ -1216,7 +1371,8 @@ class _OperationScreenState extends State<_OperationScreen> {
                                       signed: rows[i].percent),
                                 ],
                               ],
-                              if (split && rows.length > 1)
+                              if (split && rows.length > 1) ...[
+                                const SizedBox(height: 12),
                                 TextButton.icon(
                                     onPressed: () => setState(
                                         () => rows.removeAt(i).dispose()),
@@ -1225,6 +1381,7 @@ class _OperationScreenState extends State<_OperationScreen> {
                                     label: Text(command == 'purchase'
                                         ? _tr(context, "حذف سهم")
                                         : _tr(context, "حذف مقصد"))),
+                              ],
                             ]))),
                   if (split)
                     OutlinedButton.icon(
@@ -1234,15 +1391,90 @@ class _OperationScreenState extends State<_OperationScreen> {
                             ? _tr(context, "افزودن طرف‌حساب")
                             : _tr(context, "افزودن مقصد دیگر"))),
                 ],
-                if (_canAllocate && _hasOpenPurchases) ...[
+                if (command == 'exchange' && _ownedAccounts.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                      child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _roundedFormTile(SwitchListTile(
+                                  shape: _formTileShape,
+                                  contentPadding:
+                                      const EdgeInsets.symmetric(horizontal: 8),
+                                  title: Text(_tr(
+                                      context, 'کارمزد تبدیل ارز (اختیاری)')),
+                                  value: includeFee,
+                                  onChanged: busy ? null : _toggleFee,
+                                )),
+                                if (includeFee) ...[
+                                  const SizedBox(height: 8),
+                                  Text(_tr(context,
+                                      'فقط کارمزدی را ثبت کنید که جداگانه پرداخت شده است؛ از مبالغ تبدیل کم نمی‌شود.')),
+                                  const SizedBox(height: 12),
+                                  _accountPicker(feeAccount, _ownedAccounts,
+                                      (v) {
+                                    setState(() {
+                                      feeAccount = v;
+                                      feeCurrency = _ownedAccounts
+                                              .where((a) => a.id == v)
+                                              .firstOrNull
+                                              ?.defaultCurrency ??
+                                          currency;
+                                      feeAmount.clear();
+                                    });
+                                  }, _tr(context, 'حساب پرداخت کارمزد'),
+                                      ValueKey('fee-account-$feeAccount')),
+                                  const SizedBox(height: 12),
+                                  _currencyPicker(
+                                      feeCurrency, widget.data.currencies, (v) {
+                                    setState(() {
+                                      feeCurrency = v;
+                                      feeAmount.clear();
+                                    });
+                                  }, _tr(context, 'ارز کارمزد'),
+                                      ValueKey('fee-currency-$feeCurrency')),
+                                  const SizedBox(height: 12),
+                                  _number(
+                                      feeAmount, _tr(context, 'مبلغ کارمزد'),
+                                      code: feeCurrency ?? currency),
+                                ],
+                              ]))),
+                ],
+                if (command == 'allocate') ...[
+                  const SizedBox(height: 12),
+                  Text(_tr(context,
+                      'اعتبار موجود طرف‌حساب را به خریدها تخصیص دهید؛ هیچ پول تازه‌ای جابه‌جا نمی‌شود.')),
+                  const SizedBox(height: 8),
+                  if (_availableCredit != null)
+                    Text(_tr(context, 'اعتبار قابل تخصیص: {0}', [
+                      formatLedgerAmount(_availableCredit!, _spec(currency))
+                    ])),
+                  if (_availableCredit != null &&
+                      (!_hasOpenPurchases || _availableCredit! <= 0))
+                    Text(_tr(context,
+                        'اعتبار قابل تخصیص یا خرید تسویه‌نشده‌ای وجود ندارد.')),
+                  if (allocations != null && allocations!.isNotEmpty)
+                    Text(_tr(context, 'مجموع اعتبار انتخاب‌شده: {0}', [
+                      formatLedgerAmount(
+                          MinorUnits.sum(allocations!.values), _spec(currency))
+                    ])),
+                ],
+                if (_canAllocate &&
+                    _hasOpenPurchases &&
+                    (command != 'allocate' || (_availableCredit ?? 0) > 0)) ...[
                   OutlinedButton.icon(
                       onPressed: busy ? null : _manualAllocation,
                       icon: const Icon(Icons.checklist),
                       label: Text(allocations == null
-                          ? _tr(context, "انتخاب خریدهای قابل تسویه (اختیاری)")
+                          ? (command == 'allocate'
+                              ? _tr(context, 'انتخاب خریدهای قابل تسویه')
+                              : _tr(context,
+                                  "انتخاب خریدهای قابل تسویه (اختیاری)"))
                           : _tr(context, "خریدهای انتخاب‌شده: {0}",
                               [allocations!.length]))),
-                  if (allocations != null)
+                  if (allocations != null && command != 'allocate')
                     TextButton(
                         onPressed: () => setState(() => allocations = null),
                         child: Text(
@@ -1296,7 +1528,13 @@ class _OperationScreenState extends State<_OperationScreen> {
                 if (busy) const LinearProgressIndicator(),
                 const SizedBox(height: 12),
                 FilledButton(
-                    onPressed: busy ? null : _submit,
+                    onPressed: busy ||
+                            (command == 'allocate' &&
+                                (allocations == null ||
+                                    allocations!.isEmpty ||
+                                    (_availableCredit ?? 0) <= 0))
+                        ? null
+                        : _submit,
                     child: Text(_tr(context, "ثبت"))),
               ])));
 }
@@ -1351,17 +1589,42 @@ class _DetailScreenState extends State<_DetailScreen> {
           command, {...args, 'requestId': _actionId, 'date': DateTime.now()});
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) {
+        setState(() => error = e is StateError &&
+                e.message ==
+                    'A cancellation superseded this allocation or credit'
+            ? _tr(context,
+                'این تخصیص یا اعتبار پس از لغو خرید تغییر کرده است و اصلاح مستقیم آن مجاز نیست.')
+            : e.toString());
+      }
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _partialCancel(ObligationStatus charge) async {
+    final result = await showDialog<Map<String, Object?>>(
+        context: context,
+        builder: (_) => _PartialCancelDialog(
+            charge: charge, currency: _spec(charge.currency)));
+    if (result != null && mounted) {
+      await _act(
+          'partialCancel',
+          {...result, 'obligation': charge.id},
+          _tr(
+              context,
+              'تنها بخش انتخاب‌شده از سهم {0} لغو می‌شود؛ بازگشت پول واقعی جدا ثبت می‌شود.',
+              [_name(charge.beneficiary)]));
     }
   }
 
   Future<void> _refund(ObligationStatus charge) async {
     final result = await showDialog<Map<String, Object?>>(
         context: context,
-        builder: (_) =>
-            _RefundDialog(data: widget.data, currency: charge.currency));
+        builder: (_) => _RefundDialog(
+            data: widget.data,
+            currency: charge.currency,
+            maxRefund: charge.refundableCost));
     if (result != null && mounted) {
       await _act('refund', {...result, 'obligation': charge.id},
           _tr(context, "مبلغی که واقعاً از فروشگاه برگشته ثبت شود؟"));
@@ -1422,6 +1685,51 @@ class _DetailScreenState extends State<_DetailScreen> {
                                   SelectableText(e.rate.fraction,
                                       textDirection: TextDirection.ltr),
                                 ]))),
+                  for (final fee
+                      in d.postings.where((p) => p.internalRole == 'fxFee'))
+                    Card(
+                        child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Text(_tr(context, 'کارمزد تبدیل ارز: {0}', [
+                              formatLedgerAmount(
+                                  fee.amount, _spec(fee.currency))
+                            ])))),
+                  if (d.allocations.isNotEmpty)
+                    Card(
+                        child: ListTileTheme.merge(
+                            shape: _formTileShape,
+                            child: ExpansionTile(
+                              shape: _formTileShape,
+                              collapsedShape: _formTileShape,
+                              clipBehavior: Clip.antiAlias,
+                              title: Text(_tr(context, 'جزئیات تخصیص اعتبار')),
+                              initiallyExpanded: d.kind == 'allocate',
+                              childrenPadding: const EdgeInsets.all(12),
+                              children: [
+                                for (final a in d.allocations) ...[
+                                  Text(_tr(
+                                      context,
+                                      'تخصیص #{0} • {1}\nخرید #{2} / سهم #{3}\nاعتبار #{4} • مبلغ {5}\nسود قطعی {6}',
+                                      [
+                                        a.operation,
+                                        _name(a.beneficiary),
+                                        a.chargeOperation,
+                                        a.obligation,
+                                        a.creditOperation,
+                                        formatLedgerAmount(
+                                            a.amount, _spec(a.currency)),
+                                        formatLedgerAmount(a.realizedMargin,
+                                            _spec(a.currency)),
+                                      ])),
+                                  if (a.reversedBy != null)
+                                    Text(_tr(
+                                        context,
+                                        'تخصیص در رویداد #{0} آزاد شده است.',
+                                        [a.reversedBy])),
+                                  const Divider(),
+                                ],
+                              ],
+                            ))),
                   for (final charge in d.charges)
                     Card(
                         child: Padding(
@@ -1449,6 +1757,41 @@ class _DetailScreenState extends State<_DetailScreen> {
                                         formatLedgerAmount(charge.outstanding,
                                             _spec(charge.currency))
                                       ])),
+                                  if (d.cancellation case final event?
+                                      when event.obligation == charge.id) ...[
+                                    const SizedBox(height: 8),
+                                    _amountLine(
+                                      context,
+                                      _tr(context, 'بهای خرید لغوشده'),
+                                      formatLedgerAmount(
+                                          event.cost, _spec(charge.currency)),
+                                      strong: true,
+                                    ),
+                                    _amountLine(
+                                      context,
+                                      _tr(context, 'مبلغ فروش لغوشده'),
+                                      formatLedgerAmount(
+                                          event.charge, _spec(charge.currency)),
+                                    ),
+                                  ],
+                                  if (charge.cancelledCost > 0 ||
+                                      charge.cancelledCharge > 0) ...[
+                                    const SizedBox(height: 8),
+                                    Text(_tr(
+                                        context,
+                                        'بهای خرید باقیمانده: {0}\nمبلغ فروش باقیمانده: {1}\nماندهٔ قابل بازپرداخت فروشگاه: {2}',
+                                        [
+                                          formatLedgerAmount(
+                                              charge.remainingCost,
+                                              _spec(charge.currency)),
+                                          formatLedgerAmount(
+                                              charge.remainingCharge,
+                                              _spec(charge.currency)),
+                                          formatLedgerAmount(
+                                              charge.refundableCost,
+                                              _spec(charge.currency)),
+                                        ])),
+                                  ],
                                   const SizedBox(height: 8),
                                   if (!widget.readOnly &&
                                       !charge.cancelled &&
@@ -1468,7 +1811,17 @@ class _DetailScreenState extends State<_DetailScreen> {
                                         child: Text(_tr(context, "لغو سهم"),
                                             textAlign: TextAlign.center)),
                                   if (!widget.readOnly &&
-                                      charge.cancelledCost > 0)
+                                      !charge.cancelled &&
+                                      !charge.corrected)
+                                    OutlinedButton(
+                                        onPressed: busy
+                                            ? null
+                                            : () => _partialCancel(charge),
+                                        child: Text(
+                                            _tr(context, 'لغو بخشی از سهم'),
+                                            textAlign: TextAlign.center)),
+                                  if (!widget.readOnly &&
+                                      charge.refundableCost > 0)
                                     OutlinedButton(
                                         onPressed:
                                             busy ? null : () => _refund(charge),
@@ -1506,10 +1859,104 @@ class _DetailScreenState extends State<_DetailScreen> {
   }
 }
 
+class _PartialCancelDialog extends StatefulWidget {
+  const _PartialCancelDialog({required this.charge, required this.currency});
+  final ObligationStatus charge;
+  final CurrencySpec currency;
+  @override
+  State<_PartialCancelDialog> createState() => _PartialCancelDialogState();
+}
+
+class _PartialCancelDialogState extends State<_PartialCancelDialog> {
+  final cost = TextEditingController();
+  final charge = TextEditingController();
+  String? error;
+  @override
+  void dispose() {
+    cost.dispose();
+    charge.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    try {
+      String value(TextEditingController field) =>
+          field.text.trim().isEmpty ? '0' : normalizeLedgerAmount(field.text);
+      final costText = value(cost), chargeText = value(charge);
+      final c = widget.currency.parse(costText),
+          q = widget.currency.parse(chargeText);
+      if (c < 0 ||
+          q < 0 ||
+          c > widget.charge.remainingCost ||
+          q > widget.charge.remainingCharge ||
+          (c == 0 && q == 0)) {
+        throw StateError(_tr(context,
+            'مبلغ لغو باید در محدودهٔ باقی‌مانده باشد و هر دو مقدار نمی‌توانند صفر باشند.'));
+      }
+      Navigator.pop(context, <String, Object?>{
+        'currency': widget.currency.code,
+        'cost': costText,
+        'charge': chargeText,
+      });
+    } catch (e) {
+      setState(() => error = e.toString());
+    }
+  }
+
+  Widget _field(TextEditingController field, String title, int max) =>
+      TextField(
+          controller: field,
+          textDirection: TextDirection.ltr,
+          inputFormatters: [
+            LedgerAmountFormatter(
+                precision: widget.currency.exponent,
+                decimalComma: _decimalComma(context))
+          ],
+          keyboardType: TextInputType.numberWithOptions(
+              decimal: widget.currency.exponent > 0),
+          onChanged: (_) => setState(() => error = null),
+          decoration: InputDecoration(
+            labelText: _tr(context, title),
+            helperText: _tr(context, 'حداکثر: {0}',
+                [formatLedgerAmount(max, widget.currency)]),
+            errorText: _amountError(
+                context, widget.currency.exponent, false, field.text),
+          ));
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(_tr(context, 'لغو بخشی از سهم')),
+        content: SingleChildScrollView(
+            child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(_tr(context,
+                'بخش لغوشدهٔ بهای خرید و مبلغ فروش را وارد کنید؛ مبلغی از بانک جابه‌جا نمی‌شود.')),
+            const SizedBox(height: 12),
+            _field(cost, 'بهای خرید لغوشده', widget.charge.remainingCost),
+            const SizedBox(height: 12),
+            _field(charge, 'مبلغ فروش لغوشده', widget.charge.remainingCharge),
+            if (error != null)
+              Text(error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ],
+        )),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(_tr(context, 'انصراف'))),
+          FilledButton(onPressed: _submit, child: Text(_tr(context, 'تأیید'))),
+        ],
+      );
+}
+
 class _RefundDialog extends StatefulWidget {
-  const _RefundDialog({required this.data, required this.currency});
+  const _RefundDialog(
+      {required this.data, required this.currency, required this.maxRefund});
   final LedgerSnapshot data;
   final String currency;
+  final int maxRefund;
   @override
   State<_RefundDialog> createState() => _RefundDialogState();
 }
@@ -1517,6 +1964,28 @@ class _RefundDialog extends StatefulWidget {
 class _RefundDialogState extends State<_RefundDialog> {
   int? account;
   final amount = TextEditingController();
+  String? error;
+  CurrencySpec get _spec =>
+      widget.data.currencies.firstWhere((c) => c.code == widget.currency);
+
+  void _submit() {
+    try {
+      final value = normalizeLedgerAmount(amount.text);
+      final n = _spec.parse(value);
+      if (n <= 0 || n > widget.maxRefund) {
+        throw StateError(_tr(context,
+            'مبلغ بازپرداخت باید مثبت و حداکثر برابر ماندهٔ قابل بازپرداخت باشد.'));
+      }
+      Navigator.pop(context, <String, Object?>{
+        'account': account,
+        'currency': widget.currency,
+        'amount': value,
+      });
+    } catch (e) {
+      setState(() => error = e.toString());
+    }
+  }
+
   @override
   void dispose() {
     amount.dispose();
@@ -1528,6 +1997,9 @@ class _RefundDialogState extends State<_RefundDialog> {
           title: Text(_tr(context, "عودت وجه فروشگاه")),
           content: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(_tr(context, 'ماندهٔ قابل بازپرداخت: {0}',
+                [formatLedgerAmount(widget.maxRefund, _spec)])),
+            const SizedBox(height: 12),
             DropdownButtonFormField<int>(
                 isExpanded: true,
                 initialValue: account,
@@ -1547,43 +2019,56 @@ class _RefundDialogState extends State<_RefundDialog> {
                 textDirection: TextDirection.ltr,
                 inputFormatters: [
                   LedgerAmountFormatter(
+                      decimalComma: _decimalComma(context),
                       precision: widget.data.currencies
                           .firstWhere((c) => c.code == widget.currency)
                           .exponent)
                 ],
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
-                onChanged: (_) => setState(() {}),
-                decoration:
-                    InputDecoration(labelText: _tr(context, "مبلغ واقعی"))),
+                onChanged: (_) => setState(() => error = null),
+                decoration: InputDecoration(
+                    labelText: _tr(context, "مبلغ واقعی"),
+                    errorText: _amountError(
+                        context, _spec.exponent, false, amount.text))),
+            if (error != null)
+              Text(error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ])),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context),
                 child: Text(_tr(context, "انصراف"))),
             FilledButton(
-                onPressed: account != null && amount.text.isNotEmpty
-                    ? () => Navigator.pop(context, <String, Object?>{
-                          'account': account,
-                          'currency': widget.currency,
-                          'amount': normalizeLedgerAmount(amount.text)
-                        })
-                    : null,
+                onPressed:
+                    account != null && amount.text.isNotEmpty ? _submit : null,
                 child: Text(_tr(context, "ثبت")))
           ]);
 }
 
 class _AllocationDialog extends StatefulWidget {
-  const _AllocationDialog({required this.obligations, required this.currency});
+  const _AllocationDialog(
+      {required this.obligations,
+      required this.currency,
+      this.maxTotal,
+      this.initial});
   final List<ObligationStatus> obligations;
   final CurrencySpec currency;
+  final int? maxTotal;
+  final Map<int, int>? initial;
   @override
   State<_AllocationDialog> createState() => _AllocationDialogState();
 }
 
 class _AllocationDialogState extends State<_AllocationDialog> {
   late final fields = {
-    for (final o in widget.obligations) o.id: TextEditingController()
+    for (final o in widget.obligations)
+      o.id: TextEditingController(
+          text: widget.initial?[o.id] == null
+              ? ''
+              : formatLedgerAmount(widget.initial![o.id]!, widget.currency)
+                  .split(' ')
+                  .first)
   };
   String? error;
   @override
@@ -1606,6 +2091,16 @@ class _AllocationDialogState extends State<_AllocationDialog> {
         }
         if (amount > 0) result[o.id] = amount;
       }
+      if (widget.maxTotal != null) {
+        if (result.isEmpty) {
+          throw StateError(
+              _tr(context, 'حداقل یک مبلغ از اعتبار را تخصیص دهید.'));
+        }
+        if (MinorUnits.sum(result.values) > widget.maxTotal!) {
+          throw StateError(
+              _tr(context, 'مجموع تخصیص بیشتر از اعتبار موجود است.'));
+        }
+      }
       Navigator.pop(context, result);
     } catch (e) {
       setState(() => error = e.toString());
@@ -1614,34 +2109,119 @@ class _AllocationDialogState extends State<_AllocationDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-          title: Text(_tr(context, "تخصیص پرداخت")),
-          content: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(_tr(context,
-                "مبلغ هر سهم را مشخص کنید. باقی‌مانده در اعتبار طرف‌حساب می‌ماند.")),
-            for (final o in widget.obligations)
-              Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: TextField(
-                      controller: fields[o.id],
-                      textDirection: TextDirection.ltr,
-                      inputFormatters: [
-                        LedgerAmountFormatter(
-                            precision: widget.currency.exponent)
-                      ],
-                      keyboardType: TextInputType.numberWithOptions(
-                          decimal: widget.currency.exponent > 0),
-                      decoration: InputDecoration(
-                          labelText: _tr(
-                              context, "خرید #{0} / سهم #{1} • مانده {2}", [
-                        o.operation,
-                        o.id,
-                        formatLedgerAmount(o.outstanding, widget.currency)
-                      ])))),
-            if (widget.obligations.isEmpty)
-              Text(_tr(context, "طلب خرید بازی وجود ندارد.")),
-            if (error != null) Text(error!),
-          ])),
+          title: Text(_tr(context,
+              widget.maxTotal != null ? 'تخصیص اعتبار' : "تخصیص پرداخت")),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                  child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                    Text(_tr(context,
+                        "مبلغ هر سهم را مشخص کنید. باقی‌مانده در اعتبار طرف‌حساب می‌ماند.")),
+                    if (widget.maxTotal != null)
+                      Text(_tr(context, 'اعتبار قابل تخصیص: {0}', [
+                        formatLedgerAmount(widget.maxTotal!, widget.currency)
+                      ])),
+                    for (final o in widget.obligations) ...[
+                      const SizedBox(height: 12),
+                      Card(
+                        margin: EdgeInsets.zero,
+                        child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                      o.purchaseLabel.trim().isEmpty
+                                          ? _tr(context, 'خرید بدون عنوان')
+                                          : o.purchaseLabel,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                      _tr(context, 'خرید #{0} / سهم #{1}',
+                                          [o.operation, o.id]),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall),
+                                  Text(_date(context, o.purchaseDate),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall),
+                                  if (o.cancelledCost > 0 ||
+                                      o.cancelledCharge > 0) ...[
+                                    const SizedBox(height: 8),
+                                    Text(
+                                        _tr(context,
+                                            'مبالغ پس از لغو بخشی از سهم'),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall),
+                                  ],
+                                  const SizedBox(height: 8),
+                                  _amountLine(
+                                      context,
+                                      _tr(context, 'بهای خرید'),
+                                      formatLedgerAmount(
+                                          o.remainingCost, widget.currency)),
+                                  _amountLine(
+                                      context,
+                                      _tr(context, 'قیمت فروش (با سود)'),
+                                      formatLedgerAmount(
+                                          o.remainingCharge, widget.currency)),
+                                  _amountLine(
+                                      context,
+                                      _tr(context, 'مبلغ تسویه‌شده'),
+                                      formatLedgerAmount(
+                                          o.paid, widget.currency)),
+                                  _amountLine(
+                                      context,
+                                      _tr(context, 'ماندهٔ قابل تسویه'),
+                                      formatLedgerAmount(
+                                          o.outstanding, widget.currency),
+                                      strong: true),
+                                  const SizedBox(height: 12),
+                                  TextField(
+                                      key:
+                                          ValueKey('allocation-amount-${o.id}'),
+                                      controller: fields[o.id],
+                                      textDirection: TextDirection.ltr,
+                                      inputFormatters: [
+                                        LedgerAmountFormatter(
+                                            decimalComma:
+                                                _decimalComma(context),
+                                            precision: widget.currency.exponent)
+                                      ],
+                                      keyboardType:
+                                          TextInputType.numberWithOptions(
+                                              decimal:
+                                                  widget.currency.exponent > 0),
+                                      onChanged: (_) =>
+                                          setState(() => error = null),
+                                      decoration: InputDecoration(
+                                          labelText: _tr(context, 'مبلغ تخصیص'),
+                                          errorText: _amountError(
+                                              context,
+                                              widget.currency.exponent,
+                                              false,
+                                              fields[o.id]!.text))),
+                                ])),
+                      ),
+                    ],
+                    if (widget.obligations.isEmpty)
+                      Text(_tr(context, "طلب خرید بازی وجود ندارد.")),
+                    if (error != null) ...[
+                      const SizedBox(height: 12),
+                      Text(error!,
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.error)),
+                    ],
+                  ]))),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context),

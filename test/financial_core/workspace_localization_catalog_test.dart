@@ -1,5 +1,9 @@
 import 'package:cash_lens/presentation/financial_core/workspace_translations_en.dart';
 import 'package:cash_lens/presentation/financial_core/workspace_translations_extra.dart';
+import 'package:cash_lens/presentation/financial_core/workspace_translations_ar.dart';
+import 'package:cash_lens/presentation/financial_core/workspace_translations_de.dart';
+import 'package:cash_lens/presentation/financial_core/workspace_translations_es.dart';
+import 'package:cash_lens/presentation/financial_core/workspace_translations_fr.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -12,7 +16,11 @@ void main() {
     for (final dictionary in [
       workspaceEnglish,
       workspaceTurkish,
-      workspaceKurmanji
+      workspaceKurmanji,
+      workspaceArabic,
+      workspaceGerman,
+      workspaceSpanish,
+      workspaceFrench,
     ]) {
       expect(dictionary.keys.toSet(), workspaceEnglish.keys.toSet());
       for (final entry in dictionary.entries) {

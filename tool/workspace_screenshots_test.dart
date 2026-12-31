@@ -138,6 +138,13 @@ void main() {
         child: LedgerWorkspaceApp(repository: repo, preferences: preferences)));
     await waitFor(find.text('10,070.00 TRY'));
     await capture('01-dashboard.png');
+    await tester.tap(find.text('گزارش‌ها'));
+    await waitFor(find.text('نمودار عایدی و هزینه'));
+    await capture('08-report-overview.png');
+    await tester.ensureVisible(find.text('نمودار عایدی و هزینه'));
+    await capture('09-report-chart.png');
+    Navigator.of(tester.element(find.text('نمودار عایدی و هزینه'))).pop();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('حساب‌ها'));
     await tester.pumpAndSettle();
     await capture('02-accounts.png');

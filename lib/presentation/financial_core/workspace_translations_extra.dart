@@ -1,5 +1,32 @@
 // Workspace UI translation catalog. Numbered placeholders must match the source.
 const Map<String, String> workspaceTurkish = {
+  "دربارهٔ برنامه": "Uygulama hakkında",
+  "نسخه: {0}": "Sürüm: {0}",
+  "طراحی و توسعه: ارشیا ایهامی": "Tasarım ve geliştirme: Arshia Eihami",
+  "بستن": "Kapat",
+  "پیوند باز نشد.": "Bağlantı açılamadı.",
+  "بازبینی و وارد کردن اطلاعات نسخهٔ قدیمی موجود":
+      "Mevcut eski sürüm verilerini incele ve içe aktar",
+  "مبلغ گزارش از محدودهٔ پشتیبانی‌شده خارج است. دوره یا دسته‌بندی دیگری را انتخاب کنید.":
+      "Rapor toplamları desteklenen aralığı aşıyor. Başka bir dönem veya kategori seçin.",
+  "این تخصیص یا اعتبار پس از لغو خرید تغییر کرده است و اصلاح مستقیم آن مجاز نیست.":
+      "Bu tahsis veya avans bakiyesi alış iptaliyle değiştiği için doğrudan düzeltilemez.",
+  "موقعیت مالی فعلی (همهٔ دسته‌بندی‌ها)": "Mevcut mali durum (tüm kategoriler)",
+  "گزارش‌ها": "Raporlar",
+  "ارز گزارش": "Rapor para birimi",
+  "دورهٔ سفارشی": "Özel dönem",
+  "۷ روز اخیر": "Son 7 gün",
+  "دورهٔ قبل": "Önceki dönem",
+  "نمودار عایدی و هزینه": "Kazanç ve gider grafiği",
+  "موقعیت مالی فعلی": "Mevcut mali durum",
+  "دارایی خالص": "Net varlıklar",
+  "تفکیک دسته‌بندی": "Kategori dökümü",
+  "دسته‌بندی گزارش": "Rapor kategorisi",
+  "سود خرید مورد انتظار تا پایان دوره": "Dönem sonundaki beklenen ticari kâr",
+  "کارمزد تبدیل (در سود تبدیل لحاظ شده)": "Dönüşüm ücreti (kur sonucuna dahil)",
+  "هزینهٔ لغوشدهٔ بازیابی‌نشده": "Geri alınamamış iptal maliyeti",
+  "برای جزئیات، یکی از ستون‌ها را انتخاب کنید.":
+      "Kesin tutarları görmek için bir çubuğu seçin.",
   "تازه‌سازی (F5)": "Yenile (F5)",
   "تازه‌سازی انجام نشد. دوباره تلاش کنید.":
       "Yenileme başarısız oldu. Tekrar deneyin.",
@@ -285,9 +312,87 @@ const Map<String, String> workspaceTurkish = {
   "بالا بردن": "Yukarı taşı",
   "پایین بردن": "Aşağı taşı",
   "ذخیرهٔ ترتیب": "Sıralamayı kaydet",
+  "حداقل یک مبلغ از اعتبار را تخصیص دهید.":
+      "En az bir kredi tutarı tahsis edin.",
+  "مجموع تخصیص بیشتر از اعتبار موجود است.":
+      "Toplam tahsis mevcut krediyi aşıyor.",
+  "حساب و ارز پرداخت کارمزد را انتخاب کنید.":
+      "Komisyon ödeme hesabını ve para birimini seçin.",
+  "کارمزد جداگانه از {0} کسر می‌شود:":
+      "Ayrı komisyon {0} hesabından düşülecek:",
+  "کارمزد تبدیل ارز (اختیاری)": "Döviz komisyonu (isteğe bağlı)",
+  "فقط کارمزدی را ثبت کنید که جداگانه پرداخت شده است؛ از مبالغ تبدیل کم نمی‌شود.":
+      "Yalnızca ayrıca ödenen komisyonu girin; belirtilen dönüşüm tutarlarından düşülmez.",
+  "حساب پرداخت کارمزد": "Komisyon ödeme hesabı",
+  "ارز کارمزد": "Komisyon para birimi",
+  "مبلغ کارمزد": "Komisyon tutarı",
+  "اعتبار موجود طرف‌حساب را به خریدها تخصیص دهید؛ هیچ پول تازه‌ای جابه‌جا نمی‌شود.":
+      "Karşı tarafın mevcut kredisini alışlara tahsis edin; yeni para hareketi oluşmaz.",
+  "اعتبار قابل تخصیص: {0}": "Tahsis edilebilir kredi: {0}",
+  "اعتبار قابل تخصیص یا خرید تسویه‌نشده‌ای وجود ندارد.":
+      "Tahsis edilebilir kredi veya kapanmamış alış bulunmuyor.",
+  "مجموع اعتبار انتخاب‌شده: {0}": "Seçilen toplam kredi: {0}",
+  "انتخاب خریدهای قابل تسویه": "Kapatılacak alışları seçin",
+  "تنها بخش انتخاب‌شده از سهم {0} لغو می‌شود؛ بازگشت پول واقعی جدا ثبت می‌شود.":
+      "Yalnızca {0} payının seçilen bölümü iptal edilir; gerçek iade ayrı kaydedilir.",
+  "کارمزد تبدیل ارز: {0}": "Döviz komisyonu: {0}",
+  "جزئیات تخصیص اعتبار": "Kredi tahsis ayrıntıları",
+  "تخصیص #{0} • {1}\nخرید #{2} / سهم #{3}\nاعتبار #{4} • مبلغ {5}\nسود قطعی {6}":
+      "Tahsis #{0} • {1}\nAlış #{2} / pay #{3}\nKredi #{4} • Tutar {5}\nGerçekleşen kâr {6}",
+  "تخصیص در رویداد #{0} آزاد شده است.":
+      "Tahsis #{0} işlemiyle serbest bırakıldı.",
+  "بهای خرید باقیمانده: {0}\nمبلغ فروش باقیمانده: {1}\nماندهٔ قابل بازپرداخت فروشگاه: {2}":
+      "Kalan alış bedeli: {0}\nKalan satış tutarı: {1}\nMağazadan beklenen iade: {2}",
+  "لغو بخشی از سهم": "Payı kısmen iptal et",
+  "مبلغ لغو باید در محدودهٔ باقی‌مانده باشد و هر دو مقدار نمی‌توانند صفر باشند.":
+      "İptal tutarları kalan tutarları aşamaz ve ikisi birden sıfır olamaz.",
+  "حداکثر: {0}": "Azami: {0}",
+  "بخش لغوشدهٔ بهای خرید و مبلغ فروش را وارد کنید؛ مبلغی از بانک جابه‌جا نمی‌شود.":
+      "İptal edilen alış bedelini ve satış tutarını girin; banka hesabında para hareketi olmaz.",
+  "بهای خرید لغوشده": "İptal edilen alış bedeli",
+  "مبلغ فروش لغوشده": "İptal edilen satış tutarı",
+  "مبلغ بازپرداخت باید مثبت و حداکثر برابر ماندهٔ قابل بازپرداخت باشد.":
+      "İade tutarı pozitif olmalı ve kalan iade tutarını aşmamalıdır.",
+  "ماندهٔ قابل بازپرداخت: {0}": "Kalan iade tutarı: {0}",
+  "خرید #{0} / سهم #{1}": "Alış #{0} / pay #{1}",
+  "خرید بدون عنوان": "Başlıksız alış",
+  "مبلغ تسویه‌شده": "Kapatılan tutar",
+  "ماندهٔ قابل تسویه": "Kalan bakiye",
+  "مبلغ تخصیص": "Tahsis tutarı",
+  "مبالغ پس از لغو بخشی از سهم": "Kısmi iptal sonrası tutarlar",
 };
 
 const Map<String, String> workspaceKurmanji = {
+  "دربارهٔ برنامه": "Derbarê sepanê de",
+  "نسخه: {0}": "Guherto: {0}",
+  "طراحی و توسعه: ارشیا ایهامی": "Sêwirandin û pêşxistin: Arshia Eihami",
+  "بستن": "Bigire",
+  "پیوند باز نشد.": "Girêdan venebû.",
+  "بازبینی و وارد کردن اطلاعات نسخهٔ قدیمی موجود":
+      "Daneyên guhertoya kevn yên heyî binirxîne û têxe hundir",
+  "مبلغ گزارش از محدودهٔ پشتیبانی‌شده خارج است. دوره یا دسته‌بندی دیگری را انتخاب کنید.":
+      "Komên raporê ji sînorê piştgirîkirî derbas dibin. Dem an kategoriyeke din hilbijêrin.",
+  "این تخصیص یا اعتبار پس از لغو خرید تغییر کرده است و اصلاح مستقیم آن مجاز نیست.":
+      "Ev veqetandina krediyê an kredî bi betalkirina kirînê hatiye guhertin û rasterast nayê vegerandin.",
+  "موقعیت مالی فعلی (همهٔ دسته‌بندی‌ها)":
+      "Rewşa darayî ya niha (hemû kategorî)",
+  "گزارش‌ها": "Rapor",
+  "ارز گزارش": "Yekeya pere ya raporê",
+  "دورهٔ سفارشی": "Demeke bijarte",
+  "۷ روز اخیر": "7 rojên dawî",
+  "دورهٔ قبل": "Dema berê",
+  "نمودار عایدی و هزینه": "Grafîka dahat û xercan",
+  "موقعیت مالی فعلی": "Rewşa darayî ya niha",
+  "دارایی خالص": "Mala paqij",
+  "تفکیک دسته‌بندی": "Dabeşkirina kategoriyan",
+  "دسته‌بندی گزارش": "Kategoriya raporê",
+  "سود خرید مورد انتظار تا پایان دوره":
+      "Qezenca kirînê ya tê hêvîkirin di dawiya demê de",
+  "کارمزد تبدیل (در سود تبدیل لحاظ شده)":
+      "Karmendiya veguherandinê (di encama veguherandinê de ye)",
+  "هزینهٔ لغوشدهٔ بازیابی‌نشده": "Xerca betalkirî ya nevegeriyaye",
+  "برای جزئیات، یکی از ستون‌ها را انتخاب کنید.":
+      "Ji bo dîtina mîqdarên rast stûnekê hilbijêre.",
   "تازه‌سازی (F5)": "Nû bike (F5)",
   "تازه‌سازی انجام نشد. دوباره تلاش کنید.":
       "Nûkirin bi ser neket. Dîsa biceribîne.",
@@ -573,4 +678,51 @@ const Map<String, String> workspaceKurmanji = {
   "بالا بردن": "Bibe jor",
   "پایین بردن": "Bibe jêr",
   "ذخیرهٔ ترتیب": "Rêzê tomar bike",
+  "حداقل یک مبلغ از اعتبار را تخصیص دهید.":
+      "Herî kêm mîqdarek ji krediyê dabeş bikin.",
+  "مجموع تخصیص بیشتر از اعتبار موجود است.":
+      "Tevahiya dabeşkirinê ji krediya heyî zêdetir e.",
+  "حساب و ارز پرداخت کارمزد را انتخاب کنید.":
+      "Hesab û yekeya pere ya dayîna komîsyonê hilbijêrin.",
+  "کارمزد جداگانه از {0} کسر می‌شود:": "Komîsyona cuda ji {0} tê kêmkirin:",
+  "کارمزد تبدیل ارز (اختیاری)": "Komîsyona veguherandina pere (vebijarkî)",
+  "فقط کارمزدی را ثبت کنید که جداگانه پرداخت شده است؛ از مبالغ تبدیل کم نمی‌شود.":
+      "Tenê komîsyona ku cuda hatiye dayîn binivîsin; ew ji mîqdarên veguherandinê nayê kêmkirin.",
+  "حساب پرداخت کارمزد": "Hesabê dayîna komîsyonê",
+  "ارز کارمزد": "Yekeya pere ya komîsyonê",
+  "مبلغ کارمزد": "Mîqdara komîsyonê",
+  "اعتبار موجود طرف‌حساب را به خریدها تخصیص دهید؛ هیچ پول تازه‌ای جابه‌جا نمی‌شود.":
+      "Krediya heyî ya aliyê din ji kirînan re dabeş bikin; tu pereyê nû nayê veguhastin.",
+  "اعتبار قابل تخصیص: {0}": "Krediya ku dikare were dabeşkirin: {0}",
+  "اعتبار قابل تخصیص یا خرید تسویه‌نشده‌ای وجود ندارد.":
+      "Krediya berdest an kirîna nehatî dayîn tune ye.",
+  "مجموع اعتبار انتخاب‌شده: {0}": "Tevahiya krediya hilbijartî: {0}",
+  "انتخاب خریدهای قابل تسویه": "Kirînên ku dê bên dayîn hilbijêrin",
+  "تنها بخش انتخاب‌شده از سهم {0} لغو می‌شود؛ بازگشت پول واقعی جدا ثبت می‌شود.":
+      "Tenê beşa hilbijartî ya para {0} tê betalkirin; vegerandina pere yê rastîn cuda tê tomarkirin.",
+  "کارمزد تبدیل ارز: {0}": "Komîsyona veguherandina pere: {0}",
+  "جزئیات تخصیص اعتبار": "Hûrguliyên dabeşkirina krediyê",
+  "تخصیص #{0} • {1}\nخرید #{2} / سهم #{3}\nاعتبار #{4} • مبلغ {5}\nسود قطعی {6}":
+      "Dabeşkirin #{0} • {1}\nKirîn #{2} / par #{3}\nKredî #{4} • Mîqdar {5}\nQezenca pêkhatî {6}",
+  "تخصیص در رویداد #{0} آزاد شده است.":
+      "Dabeşkirin bi bûyera #{0} hate berdan.",
+  "بهای خرید باقیمانده: {0}\nمبلغ فروش باقیمانده: {1}\nماندهٔ قابل بازپرداخت فروشگاه: {2}":
+      "Mesrefa kirînê ya mayî: {0}\nMîqdara firotinê ya mayî: {1}\nVegerandina pere ji firoşgehê ya mayî: {2}",
+  "لغو بخشی از سهم": "Beşeke parê betal bike",
+  "مبلغ لغو باید در محدودهٔ باقی‌مانده باشد و هر دو مقدار نمی‌توانند صفر باشند.":
+      "Mîqdarên betalkirinê divê ji beşên mayî derbas nebin û her du nikarin sifir bin.",
+  "حداکثر: {0}": "Herî zêde: {0}",
+  "بخش لغوشدهٔ بهای خرید و مبلغ فروش را وارد کنید؛ مبلغی از بانک جابه‌جا نمی‌شود.":
+      "Mesrefa kirînê û mîqdara firotinê yên betalkirî binivîsin; pere ji bankê nayê veguhastin.",
+  "بهای خرید لغوشده": "Mesrefa kirînê ya betalkirî",
+  "مبلغ فروش لغوشده": "Mîqdara firotinê ya betalkirî",
+  "مبلغ بازپرداخت باید مثبت و حداکثر برابر ماندهٔ قابل بازپرداخت باشد.":
+      "Mîqdara vegerandina pere divê erênî be û ji mîqdara mayî zêdetir nebe.",
+  "ماندهٔ قابل بازپرداخت: {0}": "Mîqdara ku dikare were vegerandin: {0}",
+  "خرید #{0} / سهم #{1}": "Kirîn #{0} / par #{1}",
+  "خرید بدون عنوان": "Kirîna bê sernav",
+  "مبلغ تسویه‌شده": "Mîqdara hatiye dayîn",
+  "ماندهٔ قابل تسویه": "Balansea mayî",
+  "مبلغ تخصیص": "Mîqdara dabeşkirinê",
+  "مبالغ پس از لغو بخشی از سهم": "Mîqdarên piştî betalkirina beşekê",
 };
