@@ -11,11 +11,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
 
 class TransactionListScreen extends StatefulWidget {
-  const TransactionListScreen({
-    super.key,
-    required this.id,
-    this.account,
-  });
+  const TransactionListScreen({super.key, required this.id, this.account});
 
   final int id;
   final AccountData? account;
@@ -35,9 +31,38 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
   @override
   void initState() {
     super.initState();
-    context.read<TransactionBloc>().add(
-          TransactionListEvent(queries: queries),
+    context.read<TransactionBloc>().add(TransactionListEvent(queries: queries));
+  }
+
+  @override
+  void dispose() {
+    scrollController.dispose();
+    search.dispose();
+    super.dispose();
+  }
+
+  void _request() => context.read<TransactionBloc>().add(
+        TransactionListEvent(queries: queries),
+      );
+
+  bool _matches(int? account, String searchTerm) =>
+      account == widget.id && searchTerm == (queries.search ?? '');
+
+  Future<void> _refresh() async {
+    final bloc = context.read<TransactionBloc>();
+    final result = bloc.stream.timeout(const Duration(seconds: 10)).firstWhere(
+          (state) =>
+              state is TransactionList &&
+                  _matches(state.account, state.search) ||
+              state is TransactionListFailure &&
+                  _matches(state.account, state.search),
         );
+    _request();
+    try {
+      await result;
+    } catch (_) {
+      // The screen can be left or a search can supersede this request.
+    }
   }
 
   @override
@@ -49,9 +74,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
           IconButton(
             onPressed: () => context.pushNamed(
               'transferBalance',
-              pathParameters: {
-                'id': widget.id.toString(),
-              },
+              pathParameters: {'id': widget.id.toString()},
               extra: queries,
             ),
             icon: const Icon(Icons.reply),
@@ -59,163 +82,152 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
           IconButton(
             onPressed: () => context.pushNamed(
               'addUserTransaction',
-              pathParameters: {
-                'id': widget.id.toString(),
-              },
+              pathParameters: {'id': widget.id.toString()},
               extra: queries,
             ),
             icon: const Icon(Icons.add),
           ),
         ],
       ),
-      body: BlocBuilder<TransactionBloc, TransactionState>(
-        buildWhen: (previous, current) {
-          if (previous is TransactionList &&
-              current is TransactionList &&
-              scrollController.hasClients) {
-            Future.delayed(const Duration(milliseconds: 200)).then(
-              (value) => scrollController.animateTo(
-                0,
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.ease,
-              ),
-            );
+      body: BlocConsumer<TransactionBloc, TransactionState>(
+        listener: (context, state) {
+          if (state is TransactionList &&
+              _matches(state.account, state.search)) {
+            queries.page = state.page;
+            if (scrollController.hasClients) scrollController.jumpTo(0);
           }
-          return true;
         },
         builder: (context, state) {
-          if (state is! TransactionList) {
-            return const Loading();
-          }
-          if (state.transactions.isEmpty) {
-            return const EmptyList('هیچ تراکنشی یافت نشد!');
-          }
-          return RefreshIndicator(
-            onRefresh: () async {
-              context.read<TransactionBloc>().add(
-                    TransactionListEvent(queries: queries),
-                  );
-              await Future.delayed(const Duration(milliseconds: 500));
-            },
-            child: SizedBox(
-              height: double.infinity,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                controller: scrollController,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10.0),
-                  child: Column(
-                    children: [
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: search,
-                        onEditingComplete: () {
-                          queries.search = search.text;
-                          queries.page = 1;
-                          context.read<TransactionBloc>().add(
-                                TransactionListEvent(
-                                  queries: queries,
-                                ),
-                              );
-                        },
-                        decoration: const InputDecoration(
-                          labelText: 'جستجو...',
-                          prefixIcon: Icon(Icons.search),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: MediaQuery.sizeOf(context).height - 250,
-                        ),
-                        child: ListView.separated(
-                          controller: scrollController,
-                          shrinkWrap: true,
-                          itemCount: state.transactions.length,
-                          itemBuilder: (context, index) {
-                            final txn = state.transactions[index];
-                            return InkWell(
-                              onTap: () => context.pushNamed(
-                                'editTransaction',
-                                extra: [txn, queries],
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Text(
-                                        txn.title,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodyLarge!
-                                            .copyWith(
-                                              fontSize: 17,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                      ),
-                                      const Spacer(),
-                                    ],
-                                  ),
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          const Text(
-                                            'باقی‌مانده: ',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                          BalanceView(
-                                            txn.balance + txn.amount,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      BalanceView(
-                                        txn.amount,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 16,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  Text(intl.DateFormat(
-                                    intl.DateFormat.YEAR_ABBR_MONTH_WEEKDAY_DAY,
-                                  ).format(txn.date)),
-                                ],
-                              ),
-                            );
-                          },
-                          separatorBuilder: (context, index) => const Divider(),
-                        ),
-                      ),
-                      PaginationWidget(
-                        total: (state.count / 50).ceil(),
-                        initial: queries.page,
-                        onPageChanged: (page) {
-                          queries.page = page;
-                          context.read<TransactionBloc>().add(
-                                TransactionListEvent(queries: queries),
-                              );
-                        },
-                      ),
-                      const SizedBox(height: 40),
-                    ],
+          final page = state is TransactionList &&
+                  _matches(state.account, state.search) &&
+                  state.page == queries.page
+              ? state
+              : null;
+          final failed = state is TransactionListFailure &&
+              _matches(state.account, state.search);
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Column(
+              children: [
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: search,
+                  onFieldSubmitted: (value) {
+                    setState(() {
+                      queries.search = value;
+                      queries.page = 1;
+                    });
+                    _request();
+                  },
+                  decoration: const InputDecoration(
+                    labelText: 'جستجو...',
+                    prefixIcon: Icon(Icons.search),
                   ),
                 ),
-              ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: failed
+                      ? Center(
+                          child: TextButton(
+                            onPressed: _request,
+                            child: const Text('خطا در بارگذاری؛ تلاش دوباره'),
+                          ),
+                        )
+                      : page == null
+                          ? const Loading()
+                          : RefreshIndicator(
+                              onRefresh: _refresh,
+                              child: page.transactions.isEmpty
+                                  ? ListView(
+                                      physics:
+                                          const AlwaysScrollableScrollPhysics(),
+                                      children: const [
+                                        EmptyList('هیچ تراکنشی یافت نشد!'),
+                                      ],
+                                    )
+                                  : ListView.separated(
+                                      controller: scrollController,
+                                      physics:
+                                          const AlwaysScrollableScrollPhysics(),
+                                      itemCount: page.transactions.length,
+                                      itemBuilder: (context, index) =>
+                                          _transactionRow(
+                                        context,
+                                        page.transactions[index],
+                                      ),
+                                      separatorBuilder: (context, index) =>
+                                          const Divider(),
+                                    ),
+                            ),
+                ),
+                if (page != null)
+                  PaginationWidget(
+                    total: page.totalPages,
+                    currentPage: page.page,
+                    onPageChanged: (number) {
+                      setState(() => queries.page = number);
+                      _request();
+                    },
+                  ),
+                const SizedBox(height: 10),
+              ],
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _transactionRow(BuildContext context, TxnData txn) {
+    return InkWell(
+      onTap: () => context.pushNamed('editTransaction', extra: [txn, queries]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                txn.title,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyLarge!
+                    .copyWith(fontSize: 17, fontWeight: FontWeight.w600),
+              ),
+              const Spacer(),
+            ],
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Text(
+                    'باقی‌مانده: ',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                  BalanceView(
+                    txn.balance + txn.amount,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+              ),
+              BalanceView(
+                txn.amount,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+            ],
+          ),
+          Text(
+            intl.DateFormat(intl.DateFormat.YEAR_ABBR_MONTH_WEEKDAY_DAY)
+                .format(txn.date),
+          ),
+        ],
       ),
     );
   }

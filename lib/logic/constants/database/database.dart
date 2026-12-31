@@ -214,21 +214,46 @@ class Database extends _$Database {
         .data['c'];
   }
 
+  static const transactionPageSize = 50;
+
+  /// Gets the count and bounded page from the same database snapshot.
+  Future<({List<TxnData> transactions, int count, int page})> transactionPage({
+    required String search,
+    int? account,
+    required int requestedPage,
+    int limit = transactionPageSize,
+  }) {
+    if (limit <= 0) throw ArgumentError.value(limit, 'limit');
+    return transaction(() async {
+      final count = await transactionCount(search: search, account: account);
+      final total = (count + limit - 1) ~/ limit;
+      final page = requestedPage.clamp(1, total == 0 ? 1 : total);
+      final rows = await transactionList(
+        search: search, account: account, page: page, limit: limit,
+      );
+      return (transactions: rows, count: count, page: page);
+    });
+  }
+
   // return transactions list
   Future<List<TxnData>> transactionList({
     required String search,
     int? account,
     int page = 1,
-    int limit = 50,
+    int limit = transactionPageSize,
   }) async {
+    if (page < 1) throw ArgumentError.value(page, 'page');
+    if (limit <= 0) throw ArgumentError.value(limit, 'limit');
     final queryRull =
-        '${transactionRull(account: account)} ORDER BY date DESC LIMIT $limit OFFSET ${limit * (page - 1)}';
+        '${transactionRull(account: account)} ORDER BY date DESC, id DESC LIMIT ? OFFSET ?';
     final result = await customSelect(
       'SELECT * $queryRull;',
       variables: [
         Variable('%$search%'),
         Variable('%$search%'),
         if (account != null) Variable(account),
+        Variable(limit),
+        Variable(limit * (page - 1)),
       ],
     ).get();
     return List.generate(
