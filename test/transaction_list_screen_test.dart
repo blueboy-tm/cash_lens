@@ -3,6 +3,7 @@ import 'package:cash_lens/logic/transaction/bloc/transaction_bloc.dart';
 import 'package:cash_lens/logic/transaction/transaction_queries.dart';
 import 'package:cash_lens/presentation/transaction/screens/transaction_list.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -79,4 +80,51 @@ void main() {
     expect(find.text('Entry 51'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('desktop refresh and end-aligned transaction balances',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1000, 720);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final initial =
+        bloc.stream.firstWhere((s) => s is TransactionList && s.page == 1);
+    Widget app(TextDirection direction) => MaterialApp(
+          home: Directionality(
+              textDirection: direction,
+              child: BlocProvider.value(
+                  value: bloc, child: TransactionListScreen(id: account))),
+        );
+    await tester.pumpWidget(app(TextDirection.rtl));
+    await waitFor(tester, initial);
+    expect(tester.getRect(find.text('+51')).left, lessThan(50));
+    expect(tester.getRect(find.text('+1').first).left, lessThan(50));
+    await tester.pumpWidget(app(TextDirection.ltr));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('+51')).right, greaterThan(950));
+    expect(tester.getRect(find.text('+1').first).right, greaterThan(950));
+    await tester.runAsync(() => db.addTransaction(
+          title: 'New external entry',
+          account: account,
+          amount: 2,
+          description: '',
+        ));
+    final updated =
+        bloc.stream.firstWhere((s) => s is TransactionList && s.count == 52);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f5);
+    await waitFor(tester, updated);
+    expect(find.text('New external entry'), findsOneWidget);
+    await tester.runAsync(() => db.addTransaction(
+          title: 'Another external entry',
+          account: account,
+          amount: 3,
+          description: '',
+        ));
+    final refreshed =
+        bloc.stream.firstWhere((s) => s is TransactionList && s.count == 53);
+    await tester.tap(find.byTooltip('تازه‌سازی (F5)'));
+    await waitFor(tester, refreshed);
+    expect(find.text('Another external entry'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.desktop());
 }

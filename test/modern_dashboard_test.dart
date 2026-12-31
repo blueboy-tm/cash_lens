@@ -251,6 +251,32 @@ void main() {
         await tester.pumpAndSettle();
         final chevrons = find.byIcon(Icons.chevron_right);
         expect(chevrons, findsNWidgets(count));
+        if (count == 1) {
+          // The end chevron belongs at the card edge, not near the middle.
+          final arrow = tester.getRect(chevrons);
+          Row? cardRow;
+          chevrons.evaluate().single.visitAncestorElements((element) {
+            if (element.widget is Row) {
+              cardRow = element.widget as Row;
+              return false;
+            }
+            return true;
+          });
+          final balance = find.descendant(
+            of: find.byWidget(cardRow!),
+            matching: find.text(
+                intl.NumberFormat.decimalPattern(locale.languageCode)
+                    .format(0)),
+          );
+          final amount = tester.getRect(balance);
+          if (rtl) {
+            expect(arrow.left, lessThan(65));
+            expect(amount.left - arrow.right, inInclusiveRange(0, 12));
+          } else {
+            expect(arrow.right, greaterThan(325));
+            expect(arrow.left - amount.right, inInclusiveRange(0, 12));
+          }
+        }
         expect(Icons.chevron_right.matchTextDirection, isTrue);
         for (final element in chevrons.evaluate()) {
           expect(Directionality.of(element),
@@ -266,4 +292,42 @@ void main() {
       }
     }
   });
+
+  testWidgets('desktop dashboard and accounts refresh real data',
+      (tester) async {
+    size(tester, const Size(1000, 720));
+    await tester.runAsync(() => dashboard.reload());
+    await tester.pumpWidget(wrap(
+        BlocProvider.value(value: dashboard, child: const DashboardScreen())));
+    await tester.pumpAndSettle();
+    expect(find.text('هنوز حساب شخصی ندارید'), findsOneWidget);
+    await tester.runAsync(() => db.addAccount(
+        title: 'External personal account', description: '', personal: true));
+    final dashboardReady = dashboard.stream.firstWhere((s) =>
+        s.account?.any((a) => a.title == 'External personal account') ?? false);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f5);
+    await tester
+        .runAsync(() => dashboardReady.timeout(const Duration(seconds: 5)));
+    await tester.pumpAndSettle();
+    expect(find.text('External personal account'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      final ready = accountBloc.stream.firstWhere((s) => s is AccountList);
+      accountBloc.add(AccountListEvent());
+      await ready;
+    });
+    await tester.pumpWidget(wrap(BlocProvider.value(
+        value: accountBloc, child: const AccountListScreen())));
+    await tester.pumpAndSettle();
+    await tester.runAsync(
+        () => db.addAccount(title: 'External account', description: ''));
+    final ready = accountBloc.stream.firstWhere((s) =>
+        s is AccountList &&
+        s.accounts.any((a) => a.title == 'External account'));
+    await tester.tap(find.byTooltip('تازه‌سازی (F5)'));
+    await tester.runAsync(() => ready.timeout(const Duration(seconds: 5)));
+    await tester.pumpAndSettle();
+    expect(find.text('External account'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.desktop());
 }

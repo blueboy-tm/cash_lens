@@ -1,3 +1,4 @@
+import 'package:cash_lens/presentation/base/widgets/desktop_refresh_button.dart';
 import 'package:cash_lens/logic/constants/database/database.dart';
 import 'package:cash_lens/logic/transaction/bloc/transaction_bloc.dart';
 import 'package:cash_lens/logic/transaction/transaction_queries.dart';
@@ -72,6 +73,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
       appBar: AppBar(
         title: const Text('تراکنش‌ها'),
         actions: [
+          DesktopRefreshButton(onRefresh: _refresh),
           IconButton(
             onPressed: () => context.pushNamed(
               'transferBalance',
@@ -217,9 +219,10 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                               style: text.titleMedium
                                   ?.copyWith(fontWeight: FontWeight.w700))),
                       const SizedBox(width: 6),
-                      Flexible(
+                      Expanded(
                           child: FittedBox(
                               fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerEnd,
                               child: BalanceView(txn.amount,
                                   style: text.titleMedium
                                       ?.copyWith(fontWeight: FontWeight.w800))))
@@ -234,15 +237,20 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                               style: text.bodySmall
                                   ?.copyWith(color: CashLensTheme.muted))),
                       const SizedBox(width: 8),
-                      Text('باقی‌مانده: ',
-                          style: text.bodySmall
-                              ?.copyWith(color: CashLensTheme.muted)),
-                      Flexible(
+                      Expanded(
                           child: FittedBox(
                               fit: BoxFit.scaleDown,
-                              child: BalanceView(txn.balance + txn.amount,
-                                  style: text.bodySmall
-                                      ?.copyWith(fontWeight: FontWeight.w700))))
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text('باقی‌مانده: ',
+                                        style: text.bodySmall?.copyWith(
+                                            color: CashLensTheme.muted)),
+                                    BalanceView(txn.balance + txn.amount,
+                                        style: text.bodySmall?.copyWith(
+                                            fontWeight: FontWeight.w700)),
+                                  ])))
                     ]),
                   ])),
         ));

@@ -1,3 +1,4 @@
+import 'package:cash_lens/presentation/base/widgets/desktop_refresh_button.dart';
 import 'package:cash_lens/logic/constants/database/database.dart';
 import 'package:cash_lens/logic/dashboard/cubit/dashboard_cubit.dart';
 import 'package:cash_lens/logic/dashboard/models/models.dart';
@@ -8,7 +9,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key, this.onShowAccounts, this.onSettings});
+  const DashboardScreen(
+      {super.key, this.onShowAccounts, this.onSettings, this.active = true});
+  final bool active;
   final VoidCallback? onShowAccounts;
   final VoidCallback? onSettings;
 
@@ -72,6 +75,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       text.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
         ]),
         actions: [
+          DesktopRefreshButton(
+              active: widget.active,
+              onRefresh: () => context.read<DashboardCubit>().reload()),
           if (widget.onSettings != null)
             IconButton(
                 onPressed: widget.onSettings,
@@ -323,14 +329,19 @@ class DashboardEmptyState extends StatelessWidget {
 }
 
 class _AmountText extends StatelessWidget {
-  const _AmountText({required this.amount, required this.visible, this.style});
+  const _AmountText(
+      {required this.amount,
+      required this.visible,
+      this.style,
+      this.alignment = AlignmentDirectional.centerStart});
   final double? amount;
   final bool visible;
   final TextStyle? style;
+  final AlignmentGeometry alignment;
   @override
   Widget build(BuildContext context) => FittedBox(
       fit: BoxFit.scaleDown,
-      alignment: AlignmentDirectional.centerStart,
+      alignment: alignment,
       child: Text(
           !visible
               ? '••••'
@@ -472,10 +483,11 @@ class _AccountRow extends StatelessWidget {
                           style: t.bodyMedium
                               ?.copyWith(fontWeight: FontWeight.w700))),
                   const SizedBox(width: 8),
-                  Flexible(
+                  Expanded(
                       child: _AmountText(
                           amount: amount,
                           visible: visible,
+                          alignment: AlignmentDirectional.centerEnd,
                           style: t.titleMedium
                               ?.copyWith(fontWeight: FontWeight.w800))),
                   const SizedBox(width: 4),

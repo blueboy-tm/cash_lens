@@ -48,9 +48,10 @@ class _BaseScreenState extends State<BaseScreen> {
         },
         children: [
           DashboardScreen(
+              active: page == 0,
               onShowAccounts: () => _navigate(1),
               onSettings: () => _navigate(2)),
-          const AccountListScreen(),
+          AccountListScreen(active: page == 1),
           const SettingsScreen(),
         ],
       ),

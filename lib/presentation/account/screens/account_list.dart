@@ -1,3 +1,4 @@
+import 'package:cash_lens/presentation/base/widgets/desktop_refresh_button.dart';
 import 'package:cash_lens/logic/account/bloc/account_bloc.dart';
 import 'package:cash_lens/logic/constants/database/database.dart';
 import 'package:cash_lens/presentation/base/theme/cash_lens_theme.dart';
@@ -9,7 +10,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 class AccountListScreen extends StatefulWidget {
-  const AccountListScreen({super.key});
+  const AccountListScreen({super.key, this.active = true});
+  final bool active;
   @override
   State<AccountListScreen> createState() => _AccountListScreenState();
 }
@@ -51,6 +53,7 @@ class _AccountListScreenState extends State<AccountListScreen> {
     final text = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(title: const Text('حساب‌ها'), actions: [
+        DesktopRefreshButton(active: widget.active, onRefresh: _refresh),
         TextButton.icon(
             onPressed: _add,
             icon: const Icon(Icons.add),
@@ -203,10 +206,11 @@ class _AccountCard extends StatelessWidget {
                         Text('موجودی',
                             style: t.bodyMedium
                                 ?.copyWith(color: CashLensTheme.muted)),
-                        const Spacer(),
-                        Flexible(
+                        const SizedBox(width: 12),
+                        Expanded(
                             child: FittedBox(
                                 fit: BoxFit.scaleDown,
+                                alignment: AlignmentDirectional.centerEnd,
                                 child: BalanceView(balance,
                                     style: t.titleMedium?.copyWith(
                                         fontWeight: FontWeight.w800)))),
