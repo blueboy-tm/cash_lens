@@ -162,6 +162,8 @@ class _AccountCard extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return Material(
         color: Colors.transparent,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
             onTap: onOpen,
             borderRadius: BorderRadius.circular(20),

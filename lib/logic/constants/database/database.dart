@@ -148,6 +148,10 @@ class Database extends _$Database {
     required String description,
     DateTime? date,
   }) {
+    if (from == to || !amount.isFinite || amount == 0) {
+      throw ArgumentError(
+          'Transfer requires distinct accounts and finite nonzero amount');
+    }
     final transferDate = date ?? DateTime.now();
     final absoluteAmount = amount.abs();
     return transaction(() async {
@@ -229,7 +233,10 @@ class Database extends _$Database {
       final total = (count + limit - 1) ~/ limit;
       final page = requestedPage.clamp(1, total == 0 ? 1 : total);
       final rows = await transactionList(
-        search: search, account: account, page: page, limit: limit,
+        search: search,
+        account: account,
+        page: page,
+        limit: limit,
       );
       return (transactions: rows, count: count, page: page);
     });
@@ -245,9 +252,9 @@ class Database extends _$Database {
     if (page < 1) throw ArgumentError.value(page, 'page');
     if (limit <= 0) throw ArgumentError.value(limit, 'limit');
     final queryRull =
-        '${transactionRull(account: account)} ORDER BY date DESC, id DESC LIMIT ? OFFSET ?';
+        '${transactionRull(account: account).replaceFirst('FROM txn', 'FROM history')} ORDER BY date DESC, id DESC LIMIT ? OFFSET ?';
     final result = await customSelect(
-      'SELECT * $queryRull;',
+      '''WITH history AS (SELECT txn.*, COALESCE(SUM(amount) OVER(PARTITION BY account ORDER BY date,id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS prior_balance FROM txn) SELECT * $queryRull;''',
       variables: [
         Variable('%$search%'),
         Variable('%$search%'),
@@ -265,7 +272,7 @@ class Database extends _$Database {
           title: data['title'],
           account: data['account'],
           amount: data['amount'],
-          balance: data['balance'],
+          balance: (data['prior_balance'] as num).toDouble(),
           description: data['description'],
           date: DateTime.fromMillisecondsSinceEpoch(
             data['date'] * 1000,
@@ -281,9 +288,9 @@ class Database extends _$Database {
       filter = ' WHERE account = ?';
     }
     final query = await customSelect(
-        'SELECT SUM(amount) as total FROM txn $filter ORDER BY date ASC;',
+        'SELECT SUM(amount) as total FROM txn $filter;',
         variables: [
-          Variable(account),
+          if (account != null) Variable(account),
         ]).getSingle();
     return query.data['total'] ?? 0;
   }

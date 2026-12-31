@@ -1,6 +1,5 @@
 import 'package:cash_lens/logic/constants/database/database.dart';
 import 'package:cash_lens/logic/transaction/transaction_queries.dart';
-import 'package:drift/drift.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 part 'transaction_event.dart';
@@ -63,25 +62,6 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
       date: event.date,
     );
     if (success) {
-      final txnList = Database.instance.select(Database.instance.txn)
-        ..where(
-          (tbl) =>
-              tbl.date.isBiggerThanValue(event.date!) &
-              tbl.account.equals(event.account!),
-        );
-      double previusBalance = event.amount! + event.balance!;
-      for (final txn in await txnList.get()) {
-        await Database.instance.updateTransaction(
-          txn.id,
-          title: txn.title,
-          account: txn.account,
-          amount: txn.amount,
-          balance: previusBalance,
-          description: txn.description,
-          date: txn.date,
-        );
-        previusBalance += txn.amount;
-      }
       emit(TransactionObjectSuccess(id: event.id));
     } else {
       emit(TransactionObjectError());
