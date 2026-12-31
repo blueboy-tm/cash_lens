@@ -1,5 +1,9 @@
 # Goal 02 — reviewed development checkpoint
 
+> Historical development checkpoint. Version 2 now opens by default following
+> maintainer approval; see [the current milestone](GOAL-02-OPERATIONS-REPORTS.md)
+> and [README](../README.md). Actual legacy migration is still user-reviewed.
+
 This supersedes the earlier isolated/integration checkpoint documents as the
 current status of the opt-in v2 workspace. The existing v1 app remains the
 default entry point. No production ledger has been migrated or changed.

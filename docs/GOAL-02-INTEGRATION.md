@@ -1,5 +1,9 @@
 # Goal 02 — Integrated, opt-in financial workspace
 
+> Historical development checkpoint. Version 2 now opens by default following
+> maintainer approval; see [the current milestone](GOAL-02-OPERATIONS-REPORTS.md)
+> and [README](../README.md). Actual legacy migration is still user-reviewed.
+
 The existing v1 application and database remain the default. The new workspace
 is available through the **same application entry point**, explicitly enabled:
 

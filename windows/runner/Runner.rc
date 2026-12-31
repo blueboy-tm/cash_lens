@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.github.blueboy_tm" "\0"
-            VALUE "FileDescription", "cash_lens" "\0"
+            VALUE "FileDescription", "Cash Lens" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "cash_lens" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2024 com.github.blueboy_tm. All rights reserved." "\0"
             VALUE "OriginalFilename", "cash_lens.exe" "\0"
-            VALUE "ProductName", "cash_lens" "\0"
+            VALUE "ProductName", "Cash Lens" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

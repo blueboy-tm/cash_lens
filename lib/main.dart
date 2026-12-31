@@ -17,8 +17,12 @@ import 'package:intl/intl.dart' as intl;
 Future<void> main(List<String> arguments) async {
   intl.Intl.defaultLocale = 'fa';
   WidgetsFlutterBinding.ensureInitialized();
-  if (const bool.fromEnvironment('CASH_LENS_V2') ||
-      arguments.contains('--ledger-v2')) {
+  // Version 2 starts in the independent workspace by default. The legacy
+  // ledger remains untouched and can still be opened explicitly on desktop
+  // or in a build with CASH_LENS_V2=false.
+  if (!arguments.contains('--ledger-v1') &&
+      (const bool.fromEnvironment('CASH_LENS_V2', defaultValue: true) ||
+          arguments.contains('--ledger-v2'))) {
     if (Platform.isAndroid) {
       await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
     }

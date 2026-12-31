@@ -1,5 +1,9 @@
 # Goal 2 — independent Codex review follow-up
 
+> Historical development checkpoint. Version 2 now opens by default following
+> maintainer approval; see [the current milestone](GOAL-02-OPERATIONS-REPORTS.md)
+> and [README](../README.md). Actual legacy migration is still user-reviewed.
+
 Reviewed the entire source and tests of the local Goal 2 checkout using an isolated, read-only Codex CLI session. No ledger/database, credentials, or personal files were included. The review returned seven high-severity findings, six medium-severity findings, four lower-severity observations and two unverified risks.
 
 ## Implemented and regression-tested
