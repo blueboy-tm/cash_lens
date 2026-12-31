@@ -1,4 +1,10 @@
 import 'package:cash_lens/logic/account/bloc/account_bloc.dart';
+import 'package:cash_lens/logic/financial_core/workspace_repository.dart';
+import 'package:cash_lens/presentation/financial_core/workspace_app.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as p;
+import 'dart:io';
+import 'package:sqlite3_flutter_libs/sqlite3_flutter_libs.dart';
 import 'package:cash_lens/logic/constants/database/database.dart';
 import 'package:cash_lens/logic/constants/router/router.dart';
 import 'package:cash_lens/logic/dashboard/cubit/dashboard_cubit.dart';
@@ -9,9 +15,20 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart' as intl;
 
-void main(List<String> arguments) {
+Future<void> main(List<String> arguments) async {
   intl.Intl.defaultLocale = 'fa';
   WidgetsFlutterBinding.ensureInitialized();
+  if (const bool.fromEnvironment('CASH_LENS_V2') ||
+      arguments.contains('--ledger-v2')) {
+    if (Platform.isAndroid) {
+      await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
+    }
+    final directory = await getApplicationDocumentsDirectory();
+    runApp(LedgerWorkspaceApp(
+        repository:
+            WorkspaceRepository(p.join(directory.path, 'cash-lens-v2'))));
+    return;
+  }
   Database.initialize();
   runApp(
     MultiBlocProvider(
