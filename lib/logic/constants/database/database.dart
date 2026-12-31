@@ -16,6 +16,9 @@ part 'database.g.dart';
 class Database extends _$Database {
   Database() : super(_openConnection());
 
+  /// Allows an isolated executor for deterministic database tests.
+  Database.withExecutor(super.e);
+
   static initialize() {
     instance = Database();
   }
@@ -134,6 +137,35 @@ class Database extends _$Database {
         date: Value.absentIfNull(date),
       ),
     );
+  }
+
+  /// Records both sides of an internal transfer atomically.
+  Future<int> transferBalance({
+    required String title,
+    required int from,
+    required int to,
+    required double amount,
+    required String description,
+    DateTime? date,
+  }) {
+    final transferDate = date ?? DateTime.now();
+    final absoluteAmount = amount.abs();
+    return transaction(() async {
+      await addTransaction(
+        title: title,
+        account: from,
+        amount: -absoluteAmount,
+        description: description,
+        date: transferDate,
+      );
+      return addTransaction(
+        title: title,
+        account: to,
+        amount: absoluteAmount,
+        description: description,
+        date: transferDate,
+      );
+    });
   }
 
   // Update transaction object
