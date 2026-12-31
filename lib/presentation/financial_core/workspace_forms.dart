@@ -1,5 +1,52 @@
 part of 'workspace_app.dart';
 
+DateTime _changeDate(DateTime original, DateTime selected) => DateTime(
+    selected.year,
+    selected.month,
+    selected.day,
+    original.hour,
+    original.minute,
+    original.second,
+    original.millisecond,
+    original.microsecond);
+
+Widget _timeTile(
+        BuildContext context, DateTime date, ValueChanged<DateTime> changed,
+        {bool enabled = true}) =>
+    ListTile(
+      title: Text(_tr(context, 'ساعت تراکنش')),
+      subtitle: Text(WorkspacePreferencesScope.of(context).time(date)),
+      trailing: const Icon(Icons.schedule),
+      onTap: !enabled
+          ? null
+          : () async {
+              final selected = await showTimePicker(
+                context: context,
+                initialTime: TimeOfDay.fromDateTime(date),
+                builder: (context, child) => MediaQuery(
+                    data: MediaQuery.of(context)
+                        .copyWith(alwaysUse24HourFormat: true),
+                    child: child!),
+              );
+              if (selected != null && context.mounted) {
+                changed(DateTime(date.year, date.month, date.day, selected.hour,
+                    selected.minute));
+              }
+            },
+    );
+
+String? _amountError(
+    BuildContext context, int precision, bool signed, String text) {
+  if (LedgerAmountFormatter(precision: precision, signed: signed)
+          .errorFor(text) ==
+      null) {
+    return null;
+  }
+  return precision == 0
+      ? _tr(context, 'این ارز اعشار ندارد؛ مبلغ را اصلاح کنید.')
+      : _tr(context, 'حداکثر {0} رقم اعشار مجاز است.', [precision]);
+}
+
 String _requestId() =>
     'ui-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 30)}';
 
@@ -24,29 +71,30 @@ class _CurrencyDialogState extends State<_CurrencyDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-          title: const Text('تعریف ارز'),
+          title: Text(_tr(context, "تعریف ارز")),
           content: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(
                 controller: code,
-                decoration:
-                    const InputDecoration(labelText: 'کد ارز (مثلاً TRY)')),
-            const SizedBox(height: 8),
+                decoration: InputDecoration(
+                    labelText: _tr(context, "کد ارز (مثلاً TRY)"))),
+            const SizedBox(height: 12),
             TextField(
                 controller: name,
-                decoration: const InputDecoration(labelText: 'نام ارز')),
-            const SizedBox(height: 8),
+                decoration:
+                    InputDecoration(labelText: _tr(context, "نام ارز"))),
+            const SizedBox(height: 12),
             TextField(
                 controller: precision,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                    labelText: 'تعداد ارقام اعشار (۰ تا ۸)')),
+                decoration: InputDecoration(
+                    labelText: _tr(context, "تعداد ارقام اعشار (۰ تا ۸)"))),
             if (error != null) Text(error!),
           ])),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('انصراف')),
+                child: Text(_tr(context, "انصراف"))),
             FilledButton(
                 onPressed: () {
                   try {
@@ -61,19 +109,19 @@ class _CurrencyDialogState extends State<_CurrencyDialog> {
                     setState(() => error = e.toString());
                   }
                 },
-                child: const Text('تأیید')),
+                child: Text(_tr(context, "تأیید"))),
           ]);
 }
 
 class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.title});
-  final String title;
+  const _NameDialog({required this.title, this.initial = ''});
+  final String title, initial;
   @override
   State<_NameDialog> createState() => _NameDialogState();
 }
 
 class _NameDialogState extends State<_NameDialog> {
-  final controller = TextEditingController();
+  late final controller = TextEditingController(text: widget.initial);
   @override
   void dispose() {
     controller.dispose();
@@ -87,31 +135,36 @@ class _NameDialogState extends State<_NameDialog> {
               controller: controller,
               autofocus: true,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'نام')),
+              decoration: InputDecoration(labelText: _tr(context, "نام"))),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('انصراف')),
+                child: Text(_tr(context, "انصراف"))),
             FilledButton(
                 onPressed: controller.text.trim().isEmpty
                     ? null
                     : () => Navigator.pop(context, controller.text.trim()),
-                child: const Text('ثبت'))
+                child: Text(_tr(context, "ثبت")))
           ]);
 }
 
 class _AccountDialog extends StatefulWidget {
-  const _AccountDialog({required this.data});
+  const _AccountDialog({required this.data, this.existing});
   final LedgerSnapshot data;
+  final LedgerAccount? existing;
   @override
   State<_AccountDialog> createState() => _AccountDialogState();
 }
 
 class _AccountDialogState extends State<_AccountDialog> {
-  final name = TextEditingController();
-  AccountKind kind = AccountKind.owned;
-  late String currency = widget.data.defaultCurrency!;
-  int? category;
+  late final name = TextEditingController(text: widget.existing?.name ?? '');
+  late AccountKind kind = widget.existing?.kind ?? AccountKind.owned;
+  late String currency =
+      widget.existing?.defaultCurrency ?? widget.data.defaultCurrency!;
+  late int? category =
+      widget.data.categories.any((c) => c.id == widget.existing?.categoryId)
+          ? widget.existing!.categoryId
+          : null;
   @override
   void dispose() {
     name.dispose();
@@ -120,49 +173,71 @@ class _AccountDialogState extends State<_AccountDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-          title: const Text('افزودن حساب'),
+          title: Text(widget.existing == null
+              ? _tr(context, "افزودن حساب")
+              : _tr(context, "ویرایش حساب")),
           content: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(
                 controller: name,
                 autofocus: true,
                 onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(labelText: 'نام حساب')),
-            const SizedBox(height: 8),
+                decoration:
+                    InputDecoration(labelText: _tr(context, "نام حساب"))),
+            const SizedBox(height: 12),
             DropdownButtonFormField<AccountKind>(
+                isExpanded: true,
                 initialValue: kind,
-                decoration: const InputDecoration(labelText: 'نوع حساب'),
-                items: const [
+                decoration:
+                    InputDecoration(labelText: _tr(context, "نوع حساب")),
+                items: [
                   DropdownMenuItem(
                       value: AccountKind.owned,
-                      child: Text('حساب خودم (بانک، نقد و...)')),
+                      child: Text(_tr(context, "حساب خودم (بانک، نقد و...)"),
+                          overflow: TextOverflow.ellipsis)),
                   DropdownMenuItem(
                       value: AccountKind.counterparty,
-                      child: Text('طرف‌حساب (طلب و بدهی)')),
+                      child: Text(_tr(context, "طرف‌حساب (طلب و بدهی)"),
+                          overflow: TextOverflow.ellipsis)),
                 ],
-                onChanged: (v) => setState(() => kind = v!)),
+                onChanged: widget.existing?.hasHistory == true
+                    ? null
+                    : (v) => setState(() => kind = v!)),
+            if (widget.existing?.hasHistory == true)
+              Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                      _tr(context, "نوع حساب دارای تراکنش قابل تغییر نیست."))),
             if (widget.data.currencies.length > 1) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: currency,
-                  decoration: const InputDecoration(labelText: 'ارز پیش‌فرض'),
+                  decoration:
+                      InputDecoration(labelText: _tr(context, "ارز پیش‌فرض")),
                   items: [
                     for (final c in widget.data.currencies)
-                      DropdownMenuItem(value: c.code, child: Text(c.name))
+                      DropdownMenuItem(
+                          value: c.code,
+                          child: Text(c.name, overflow: TextOverflow.ellipsis))
                   ],
                   onChanged: (v) => setState(() => currency = v!)),
             ],
             if (widget.data.categories.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               DropdownButtonFormField<int>(
+                  isExpanded: true,
                   initialValue: category,
-                  decoration:
-                      const InputDecoration(labelText: 'دسته‌بندی (اختیاری)'),
+                  decoration: InputDecoration(
+                      labelText: _tr(context, "دسته‌بندی (اختیاری)")),
                   items: [
-                    const DropdownMenuItem(
-                        value: null, child: Text('بدون دسته‌بندی')),
+                    DropdownMenuItem(
+                        value: null,
+                        child: Text(_tr(context, "بدون دسته‌بندی"))),
                     for (final c in widget.data.categories)
-                      DropdownMenuItem(value: c.id, child: Text(c.name))
+                      DropdownMenuItem(
+                          value: c.id,
+                          child: Text(c.name, overflow: TextOverflow.ellipsis))
                   ],
                   onChanged: (v) => setState(() => category = v)),
             ],
@@ -170,7 +245,7 @@ class _AccountDialogState extends State<_AccountDialog> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('انصراف')),
+                child: Text(_tr(context, "انصراف"))),
             FilledButton(
                 onPressed: name.text.trim().isEmpty
                     ? null
@@ -180,7 +255,7 @@ class _AccountDialogState extends State<_AccountDialog> {
                           'currency': currency,
                           'category': category
                         }),
-                child: const Text('ثبت'))
+                child: Text(_tr(context, "ثبت")))
           ]);
 }
 
@@ -231,7 +306,7 @@ class _MigrationScreenState extends State<_MigrationScreen> {
     if (value == null || !mounted) return;
     setState(() {
       if (currencies.any((c) => c.code == value.code)) {
-        error = 'این ارز از قبل تعریف شده است';
+        error = _tr(context, "این ارز از قبل تعریف شده است");
         return;
       }
       currencies.add(value);
@@ -246,7 +321,7 @@ class _MigrationScreenState extends State<_MigrationScreen> {
   void _submit() {
     try {
       if (currencies.isEmpty || !confirmed) {
-        throw StateError('ارز و تأیید نهایی لازم است');
+        throw StateError(_tr(context, "ارز و تأیید نهایی لازم است"));
       }
       final openings = <OpeningChoice>[];
       for (final r in rows.where((r) => r.include)) {
@@ -254,7 +329,8 @@ class _MigrationScreenState extends State<_MigrationScreen> {
             r.currency == null ||
             r.name.text.trim().isEmpty ||
             r.amount.text.trim().isEmpty) {
-          throw StateError('نوع و مبلغ همهٔ حساب‌های انتخاب‌شده را مشخص کنید');
+          throw StateError(
+              _tr(context, "نوع و مبلغ همهٔ حساب‌های انتخاب‌شده را مشخص کنید"));
         }
         final amount = normalizeLedgerAmount(r.amount.text);
         currencies.firstWhere((c) => c.code == r.currency).parse(amount);
@@ -274,118 +350,150 @@ class _MigrationScreenState extends State<_MigrationScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('بازبینی مانده‌های افتتاحیه')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text(
-            'تاریخچه به آرشیو فقط‌خواندنی می‌رود. ارز، نوع حساب و ماندهٔ واقعی را خودتان مشخص کنید. مبلغ قدیمی فقط برای راهنمایی است؛ هیچ درآمد یا هزینه‌ای از آن ساخته نمی‌شود.'),
-        const SizedBox(height: 12),
-        Wrap(spacing: 8, children: [
-          for (final c in currencies) Chip(label: Text(c.name)),
-          ActionChip(
-              label: const Text('افزودن ارز'),
-              avatar: const Icon(Icons.add),
-              onPressed: _currency)
-        ]),
-        const SizedBox(height: 8),
-        ListTile(
-            title: const Text('تاریخ شروع دفتر جدید'),
-            subtitle: Text(date.toString().substring(0, 10)),
-            trailing: const Icon(Icons.calendar_month),
-            onTap: () async {
-              final value = await showDatePicker(
-                  context: context,
-                  initialDate: date,
-                  firstDate: DateTime(1900),
-                  lastDate: DateTime.now());
-              if (value != null && mounted) setState(() => date = value);
-            }),
-        for (final r in rows)
-          Card(
-              child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(children: [
-                    CheckboxListTile(
-                        value: r.include,
-                        onChanged: (v) => setState(() {
-                              r.include = v!;
-                              confirmed = false;
-                            }),
-                        title: Text(r.legacy.name),
-                        subtitle: Text(
-                            'ماندهٔ ثبت‌شدهٔ قدیمی: ${r.legacy.total} • ${r.legacy.transactionCount} گردش')),
-                    if (r.include) ...[
-                      TextField(
-                          controller: r.name,
-                          onChanged: (_) => setState(() => confirmed = false),
-                          decoration: const InputDecoration(
-                              labelText: 'نام حساب جدید')),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<AccountKind>(
-                          initialValue: r.kind,
-                          decoration: const InputDecoration(
-                              labelText: 'نوع حساب (انتخاب الزامی)'),
-                          items: const [
-                            DropdownMenuItem(
-                                value: AccountKind.owned,
-                                child: Text('حساب خودم')),
-                            DropdownMenuItem(
-                                value: AccountKind.counterparty,
-                                child: Text('طرف‌حساب'))
-                          ],
-                          onChanged: (v) => setState(() {
-                                r.kind = v;
-                                confirmed = false;
-                              })),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
-                          key:
-                              ValueKey('currency-${r.legacy.id}-${r.currency}'),
-                          initialValue: r.currency,
-                          decoration: const InputDecoration(labelText: 'ارز'),
-                          items: [
-                            for (final c in currencies)
-                              DropdownMenuItem(
-                                  value: c.code, child: Text(c.name))
-                          ],
-                          onChanged: (v) => setState(() {
-                                r.currency = v;
-                                confirmed = false;
-                              })),
-                      const SizedBox(height: 8),
-                      TextField(
-                          controller: r.amount,
-                          onChanged: (_) => setState(() => confirmed = false),
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true, signed: true),
-                          decoration: const InputDecoration(
-                              labelText: 'ماندهٔ تأییدشده',
-                              helperText:
-                                  'طلب مثبت، بدهی منفی؛ صفر را وارد کنید.')),
-                    ] else
-                      const Text('فقط در آرشیو باقی می‌ماند'),
-                  ]))),
-        CheckboxListTile(
-            value: confirmed,
-            onChanged: (v) => setState(() => confirmed = v!),
-            title: const Text(
-                'مانده‌ها و موارد حذف‌شده از دفتر جدید را بررسی کردم.')),
-        if (error != null)
-          Text(error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        FilledButton(
-            onPressed: confirmed && currencies.isNotEmpty ? _submit : null,
-            child: const Text('ساخت دفتر جدید و آرشیو')),
-      ]));
+      appBar: AppBar(title: Text(_tr(context, "بازبینی مانده‌های افتتاحیه"))),
+      body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+          children: [
+            Text(_tr(context,
+                "تاریخچه به آرشیو فقط‌خواندنی می‌رود. ارز، نوع حساب و ماندهٔ واقعی را خودتان مشخص کنید. مبلغ قدیمی فقط برای راهنمایی است؛ هیچ درآمد یا هزینه‌ای از آن ساخته نمی‌شود.")),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, children: [
+              for (final c in currencies) Chip(label: Text(c.name)),
+              ActionChip(
+                  label: Text(_tr(context, "افزودن ارز")),
+                  avatar: const Icon(Icons.add),
+                  onPressed: _currency)
+            ]),
+            const SizedBox(height: 12),
+            ListTile(
+                title: Text(_tr(context, "تاریخ شروع دفتر جدید")),
+                subtitle: Text(_date(context, date, time: false)),
+                trailing: const Icon(Icons.calendar_month),
+                onTap: () async {
+                  final value = await showDatePicker(
+                      context: context,
+                      initialDate: date,
+                      firstDate: DateTime(1900),
+                      lastDate: DateTime.now());
+                  if (value != null && mounted) {
+                    setState(() => date = _changeDate(date, value));
+                  }
+                }),
+            _timeTile(context, date, (time) => setState(() => date = time)),
+            for (final r in rows)
+              Card(
+                  child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(children: [
+                        CheckboxListTile(
+                            value: r.include,
+                            onChanged: (v) => setState(() {
+                                  r.include = v!;
+                                  confirmed = false;
+                                }),
+                            title: Text(r.legacy.name),
+                            subtitle: Text(_tr(
+                                context,
+                                "ماندهٔ ثبت‌شدهٔ قدیمی: {0} • {1} گردش",
+                                [r.legacy.total, r.legacy.transactionCount]))),
+                        if (r.include) ...[
+                          TextField(
+                              controller: r.name,
+                              onChanged: (_) =>
+                                  setState(() => confirmed = false),
+                              decoration: InputDecoration(
+                                  labelText: _tr(context, "نام حساب جدید"))),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<AccountKind>(
+                              isExpanded: true,
+                              initialValue: r.kind,
+                              decoration: InputDecoration(
+                                  labelText:
+                                      _tr(context, "نوع حساب (انتخاب الزامی)")),
+                              items: [
+                                DropdownMenuItem(
+                                    value: AccountKind.owned,
+                                    child: Text(_tr(context, "حساب خودم"))),
+                                DropdownMenuItem(
+                                    value: AccountKind.counterparty,
+                                    child: Text(_tr(context, "طرف‌حساب")))
+                              ],
+                              onChanged: (v) => setState(() {
+                                    r.kind = v;
+                                    confirmed = false;
+                                  })),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              key: ValueKey(
+                                  'currency-${r.legacy.id}-${r.currency}'),
+                              initialValue: r.currency,
+                              decoration: InputDecoration(
+                                  labelText: _tr(context, "ارز")),
+                              items: [
+                                for (final c in currencies)
+                                  DropdownMenuItem(
+                                      value: c.code,
+                                      child: Text(c.name,
+                                          overflow: TextOverflow.ellipsis))
+                              ],
+                              onChanged: (v) => setState(() {
+                                    r.currency = v;
+                                    confirmed = false;
+                                  })),
+                          const SizedBox(height: 12),
+                          TextField(
+                              controller: r.amount,
+                              textDirection: TextDirection.ltr,
+                              inputFormatters: [
+                                LedgerAmountFormatter(
+                                    precision: currencies
+                                            .where((c) => c.code == r.currency)
+                                            .firstOrNull
+                                            ?.exponent ??
+                                        0,
+                                    signed: true)
+                              ],
+                              onChanged: (_) =>
+                                  setState(() => confirmed = false),
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true, signed: true),
+                              decoration: InputDecoration(
+                                  labelText: _tr(context, "ماندهٔ تأییدشده"),
+                                  helperMaxLines: 2,
+                                  helperText: _tr(context,
+                                      "طلب مثبت، بدهی منفی؛ صفر را وارد کنید."))),
+                        ] else
+                          Text(_tr(context, "فقط در آرشیو باقی می‌ماند")),
+                      ]))),
+            CheckboxListTile(
+                value: confirmed,
+                onChanged: (v) => setState(() => confirmed = v!),
+                title: Text(_tr(context,
+                    "مانده‌ها و موارد حذف‌شده از دفتر جدید را بررسی کردم."))),
+            if (error != null)
+              Text(error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            FilledButton(
+                onPressed: confirmed && currencies.isNotEmpty ? _submit : null,
+                child: Text(_tr(context, "ساخت دفتر جدید و آرشیو"))),
+          ]));
 }
 
 class _SplitRow {
   int? account;
   String? currency;
   bool percent = false;
-  final amount = TextEditingController(), second = TextEditingController();
+  String rateMode = 'both';
+  bool rateSourcePerDestination = true;
+  final amount = TextEditingController(),
+      second = TextEditingController(),
+      rate = TextEditingController();
   void dispose() {
     amount.dispose();
     second.dispose();
+    rate.dispose();
   }
 }
 
@@ -414,13 +522,17 @@ class _OperationScreenState extends State<_OperationScreen> {
   final rows = <_SplitRow>[_SplitRow()];
   String? error;
   bool busy = false;
+  final String _submissionId = _requestId();
   Map<int, int>? allocations;
+  bool _hasOpenPurchases = false;
+  int _allocationGeneration = 0;
   @override
   void initState() {
     super.initState();
     account = widget.initial?.id;
     if (widget.initial?.kind == AccountKind.counterparty) command = 'transfer';
     account ??= _sources.isEmpty ? null : _sources.first.id;
+    _checkAllocations();
   }
 
   bool get split =>
@@ -459,14 +571,33 @@ class _OperationScreenState extends State<_OperationScreen> {
       for (final r in rows) {
         r.account = null;
         r.currency = null;
+        r.rateMode = 'both';
+        r.rate.clear();
       }
     });
+    _checkAllocations();
   }
 
   bool get _canAllocate =>
       const ['transfer', 'exchange'].contains(command) &&
       widget.data.accounts
           .any((a) => a.id == account && a.kind == AccountKind.counterparty);
+
+  Future<void> _checkAllocations() async {
+    final generation = ++_allocationGeneration;
+    if (mounted) setState(() => _hasOpenPurchases = false);
+    if (!_canAllocate || account == null) return;
+    try {
+      final values = await widget.repository.call<List<ObligationStatus>>(
+          'obligations', {'account': account, 'currency': currency});
+      if (mounted && generation == _allocationGeneration) {
+        setState(() => _hasOpenPurchases = values
+            .any((a) => a.outstanding > 0 && !a.cancelled && !a.corrected));
+      }
+    } catch (_) {
+      /* Optional UI; normal automatic allocation remains available. */
+    }
+  }
 
   Future<void> _manualAllocation() async {
     if (account == null) return;
@@ -491,38 +622,114 @@ class _OperationScreenState extends State<_OperationScreen> {
   Widget _accountPicker(int? selected, List<LedgerAccount> choices,
           ValueChanged<int?> change, String title, Key key) =>
       DropdownButtonFormField<int>(
+          isExpanded: true,
           key: key,
           initialValue: choices.any((a) => a.id == selected) ? selected : null,
-          isExpanded: true,
           decoration: InputDecoration(labelText: title),
           items: [
             for (final a in choices)
-              DropdownMenuItem(value: a.id, child: Text(a.name))
+              DropdownMenuItem(
+                  value: a.id,
+                  child: Text(a.name, overflow: TextOverflow.ellipsis))
           ],
           onChanged: change);
   Widget _currencyPicker(String? selected, List<CurrencySpec> choices,
           ValueChanged<String?> changed, String title, Key key) =>
       DropdownButtonFormField<String>(
+          isExpanded: true,
           key: key,
           initialValue:
               choices.any((c) => c.code == selected) ? selected : null,
           decoration: InputDecoration(labelText: title),
           items: [
             for (final c in choices)
-              DropdownMenuItem(value: c.code, child: Text(c.name))
+              DropdownMenuItem(
+                  value: c.code,
+                  child: Text(c.name, overflow: TextOverflow.ellipsis))
           ],
           onChanged: changed);
-  Widget _number(TextEditingController c, String title) => TextField(
-      controller: c,
-      keyboardType:
-          const TextInputType.numberWithOptions(decimal: true, signed: true),
-      decoration: InputDecoration(labelText: title));
+  Widget _number(TextEditingController c, String title,
+          {String? code,
+          int? precision,
+          bool signed = false,
+          VoidCallback? changed}) =>
+      TextField(
+          controller: c,
+          textDirection: TextDirection.ltr,
+          inputFormatters: [
+            LedgerAmountFormatter(
+                precision: precision ?? _spec(code ?? currency).exponent,
+                signed: signed)
+          ],
+          keyboardType: TextInputType.numberWithOptions(
+              decimal: (precision ?? _spec(code ?? currency).exponent) > 0,
+              signed: signed),
+          onChanged: (_) {
+            if (changed != null) {
+              changed();
+            } else {
+              setState(() {});
+            }
+          },
+          decoration: InputDecoration(
+              labelText: title,
+              errorText: _amountError(
+                  context,
+                  precision ?? _spec(code ?? currency).exponent,
+                  signed,
+                  c.text)));
+
+  String _asDecimal(int minor, String code) => normalizeLedgerAmount(
+      formatLedgerAmount(minor, _spec(code)).split(' ').first);
+
+  String _computed(_SplitRow r) {
+    final dest = r.currency ??
+        (throw StateError(_tr(context, "ارز مقصد را انتخاب کنید")));
+    final quote = ExchangeQuote(normalizeLedgerAmount(r.rate.text));
+    final sourceSpec = _spec(currency), destSpec = _spec(dest);
+    final known = r.rateMode == 'source'
+        ? destSpec.parse(normalizeLedgerAmount(r.second.text))
+        : sourceSpec.parse(normalizeLedgerAmount(r.amount.text));
+    if (known <= 0) throw StateError(_tr(context, "مبلغ باید مثبت باشد"));
+    final calculated = r.rateSourcePerDestination
+        ? (r.rateMode == 'source'
+            ? quote.sourceFor(known, sourceSpec, destSpec)
+            : quote.destinationFor(known, sourceSpec, destSpec))
+        : (r.rateMode == 'source'
+            ? quote.destinationFor(known, destSpec, sourceSpec)
+            : quote.sourceFor(known, destSpec, sourceSpec));
+    if (calculated <= 0) {
+      throw StateError(_tr(context, "مبلغ محاسبه‌شده باید مثبت باشد"));
+    }
+    return _asDecimal(calculated, r.rateMode == 'source' ? currency : dest);
+  }
+
+  Widget _computedPreview(_SplitRow r) {
+    String value;
+    try {
+      final code = r.rateMode == 'source' ? currency : r.currency!;
+      value = formatLedgerAmount(_spec(code).parse(_computed(r)), _spec(code));
+    } catch (_) {
+      value = '—';
+    }
+    return InputDecorator(
+        decoration: InputDecoration(
+            labelText: r.rateMode == 'source'
+                ? _tr(context, "مبلغ کسرشده از مبدأ (محاسبه‌شده)")
+                : _tr(context, "مبلغ دریافتی (محاسبه‌شده)")),
+        child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(value, textDirection: TextDirection.ltr)));
+  }
+
   Future<void> _submit() async {
     if (busy) return;
     try {
-      if (account == null) throw StateError('حساب را انتخاب کنید');
+      if (account == null) {
+        throw StateError(_tr(context, "حساب را انتخاب کنید"));
+      }
       final args = <String, Object?>{
-        'requestId': _requestId(),
+        'requestId': _submissionId,
         'account': account,
         'currency': currency,
         'date': date,
@@ -535,7 +742,7 @@ class _OperationScreenState extends State<_OperationScreen> {
         final normalized = normalizeLedgerAmount(c.text);
         final n = _spec(code).parse(normalized);
         if (!signed && (n < 0 || (!zero && n == 0))) {
-          throw StateError('مبلغ مثبت وارد کنید');
+          throw StateError(_tr(context, "مبلغ مثبت وارد کنید"));
         }
         return normalized;
       }
@@ -546,7 +753,7 @@ class _OperationScreenState extends State<_OperationScreen> {
       }
       if (split || command == 'creditReturn') {
         if ((split ? rows : rows.take(1)).any((r) => r.account == null)) {
-          throw StateError('همهٔ مقصدها را انتخاب کنید');
+          throw StateError(_tr(context, "همهٔ مقصدها را انتخاب کنید"));
         }
         if (command == 'transfer') {
           args['targets'] = [
@@ -559,10 +766,14 @@ class _OperationScreenState extends State<_OperationScreen> {
             for (final r in rows)
               (
                 account: r.account!,
-                currency:
-                    r.currency ?? (throw StateError('ارز مقصد را انتخاب کنید')),
-                source: numText(r.amount, currency),
-                destination: numText(r.second, r.currency!)
+                currency: r.currency ??
+                    (throw StateError(_tr(context, "ارز مقصد را انتخاب کنید"))),
+                source: r.rateMode == 'source'
+                    ? _computed(r)
+                    : numText(r.amount, currency),
+                destination: r.rateMode == 'destination'
+                    ? _computed(r)
+                    : numText(r.second, r.currency!)
               )
           ];
         }
@@ -597,6 +808,72 @@ class _OperationScreenState extends State<_OperationScreen> {
           args['counterparty'] = rows.first.account;
         }
       }
+      if (command == 'exchange') {
+        final targets = args['targets'] as List<
+            ({
+              int account,
+              String currency,
+              String source,
+              String destination
+            })>;
+        final sourceName =
+            widget.data.accounts.firstWhere((a) => a.id == account).name;
+        final approved = await showDialog<bool>(
+            context: context,
+            builder: (_) => AlertDialog(
+                  title: Text(_tr(context, "بررسی نهایی تبدیل ارز")),
+                  content: SingleChildScrollView(
+                      child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                        for (final target in targets) ...[
+                          if (target.account == account)
+                            Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Text(
+                                    _tr(context,
+                                        "تبدیل مانده در همان حساب؛ دریافت بانکی یا نقدی ثبت نمی‌شود."),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold))),
+                          Text(
+                              _tr(context, "از {0} کسر می‌شود:", [sourceName])),
+                          Text(
+                              formatLedgerAmount(
+                                  _spec(currency).parse(target.source),
+                                  _spec(currency)),
+                              textDirection: TextDirection.ltr,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold)),
+                          Text(_tr(context, "به {0} اضافه می‌شود:", [
+                            widget.data.accounts
+                                .firstWhere((a) => a.id == target.account)
+                                .name
+                          ])),
+                          Text(
+                              formatLedgerAmount(
+                                  _spec(target.currency)
+                                      .parse(target.destination),
+                                  _spec(target.currency)),
+                              textDirection: TextDirection.ltr,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold)),
+                          const Divider(),
+                        ],
+                        Text(_tr(context,
+                            "لطفاً هر دو مبلغ و ارز را قبل از ثبت بررسی کنید.")),
+                      ])),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: Text(_tr(context, "بازگشت و اصلاح"))),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: Text(_tr(context, "تأیید تبدیل")))
+                  ],
+                ));
+        if (approved != true || !mounted) return;
+      }
       setState(() {
         busy = true;
         error = null;
@@ -611,209 +888,417 @@ class _OperationScreenState extends State<_OperationScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('ثبت تراکنش')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text('نوع تراکنش', style: Theme.of(context).textTheme.titleMedium),
-        Wrap(spacing: 8, runSpacing: 4, children: [
-          for (final value in ['income', 'expense', 'transfer', 'opening'])
-            ChoiceChip(
-                label: Text(_kindLabel(value)),
-                selected: command == value,
-                onSelected: (_) => _switch(value),
-                selectedColor: value == 'income'
-                    ? const Color(0xffc6e8d8)
-                    : value == 'expense'
-                        ? const Color(0xfff5d0cf)
-                        : null),
-        ]),
-        ExpansionTile(
-            title: const Text('عملیات بیشتر'),
-            initiallyExpanded: !const [
-              'income',
-              'expense',
-              'transfer',
-              'opening'
-            ].contains(command),
-            children: [
-              Wrap(spacing: 8, children: [
-                for (final value in [
-                  'purchase',
-                  if (widget.data.currencies.length > 1) 'exchange',
-                  'creditReturn'
-                ])
-                  ChoiceChip(
-                      label: Text(value == 'purchase'
-                          ? _kindLabel('charge')
-                          : _kindLabel(value)),
-                      selected: command == value,
-                      onSelected: (_) => _switch(value)),
-              ])
-            ]),
-        const SizedBox(height: 12),
-        _accountPicker(
-            account,
-            _sources,
-            (value) => setState(() {
-                  account = value;
-                  allocations = null;
-                  currency = widget.data.accounts
-                          .where((a) => a.id == value)
-                          .firstOrNull
-                          ?.defaultCurrency ??
-                      currency;
-                  for (final r in rows) {
-                    r.account = null;
-                  }
-                }),
-            split ? 'حساب مبدأ' : 'حساب',
-            ValueKey('source-$command-$account')),
-        if (widget.data.currencies.length > 1) ...[
-          const SizedBox(height: 8),
-          _currencyPicker(
-              currency,
-              widget.data.currencies,
-              (v) => setState(() {
-                    currency = v!;
+  Widget build(BuildContext context) => PopScope(
+      canPop: !busy,
+      child: Scaffold(
+          appBar: AppBar(title: Text(_tr(context, "ثبت تراکنش"))),
+          body: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+              children: [
+                Text(_tr(context, "نوع تراکنش"),
+                    style: Theme.of(context).textTheme.titleMedium),
+                Wrap(
+                    alignment: WrapAlignment.start,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final value in [
+                        'income',
+                        'expense',
+                        'transfer',
+                        'opening'
+                      ])
+                        ChoiceChip(
+                            label: Text(_kindLabel(context, value)),
+                            selected: command == value,
+                            onSelected: (_) => _switch(value),
+                            selectedColor: value == 'income'
+                                ? CashLensTheme.positive
+                                : value == 'expense'
+                                    ? CashLensTheme.negative
+                                    : null,
+                            checkmarkColor: command == value &&
+                                    const ['income', 'expense'].contains(value)
+                                ? Colors.white
+                                : null,
+                            labelStyle: command == value &&
+                                    const ['income', 'expense'].contains(value)
+                                ? const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700)
+                                : null),
+                    ]),
+                const SizedBox(height: 12),
+                ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(bottom: 8),
+                    expandedAlignment: AlignmentDirectional.centerStart,
+                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                    title: Text(_tr(context, "عملیات بیشتر")),
+                    initiallyExpanded: !const [
+                      'income',
+                      'expense',
+                      'transfer',
+                      'opening'
+                    ].contains(command),
+                    children: [
+                      SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                              alignment: WrapAlignment.start,
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final value in [
+                                  'purchase',
+                                  if (widget.data.currencies.length > 1)
+                                    'exchange',
+                                  'creditReturn'
+                                ])
+                                  ChoiceChip(
+                                      label: Text(value == 'purchase'
+                                          ? _kindLabel(context, 'charge')
+                                          : _kindLabel(context, value)),
+                                      selected: command == value,
+                                      onSelected: (_) => _switch(value)),
+                              ]))
+                    ]),
+                const SizedBox(height: 12),
+                _accountPicker(account, _sources, (value) {
+                  setState(() {
+                    account = value;
                     allocations = null;
+                    currency = widget.data.accounts
+                            .where((a) => a.id == value)
+                            .firstOrNull
+                            ?.defaultCurrency ??
+                        currency;
                     for (final r in rows) {
+                      r.account = null;
                       r.currency = null;
+                      r.rateMode = 'both';
+                      r.rate.clear();
                     }
-                  }),
-              'ارز',
-              ValueKey('source-currency-$currency')),
-        ],
-        const SizedBox(height: 8),
-        TextField(
-            controller: label,
-            decoration:
-                const InputDecoration(labelText: 'عنوان یا توضیح (اختیاری)')),
-        if (!split || command == 'purchase') ...[
-          const SizedBox(height: 8),
-          _number(
-              amount, command == 'purchase' ? 'کل برداشت (اختیاری)' : 'مبلغ'),
-        ],
-        if (command == 'opening')
-          const Text(
-              'ماندهٔ اولیه درآمد نیست. برای طرف‌حساب، طلب مثبت و بدهی منفی است.'),
-        if (split || command == 'creditReturn') ...[
-          const SizedBox(height: 8),
-          for (var i = 0; i < (split ? rows.length : 1); i++)
-            Card(
-                child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(children: [
-                      _accountPicker(
-                          rows[i].account,
-                          _targets,
-                          (v) => setState(() => rows[i].account = v),
-                          command == 'purchase' || command == 'creditReturn'
-                              ? 'طرف‌حساب'
-                              : 'حساب مقصد',
-                          ValueKey('target-$command-$i-${rows[i].account}')),
-                      if (command == 'exchange') ...[
-                        const SizedBox(height: 8),
-                        _currencyPicker(
-                            rows[i].currency,
-                            widget.data.currencies
-                                .where((c) => c.code != currency)
-                                .toList(),
-                            (v) => setState(() => rows[i].currency = v),
-                            'ارز مقصد',
-                            ValueKey(
-                                'destination-$i-${rows[i].currency}-$currency')),
+                  });
+                  _checkAllocations();
+                }, split ? _tr(context, "حساب مبدأ") : _tr(context, "حساب"),
+                    ValueKey('source-$command-$account')),
+                if (widget.data.currencies.length > 1) ...[
+                  const SizedBox(height: 12),
+                  _currencyPicker(currency, widget.data.currencies, (v) {
+                    setState(() {
+                      currency = v!;
+                      allocations = null;
+                      for (final r in rows) {
+                        r.currency = null;
+                        r.rateMode = 'both';
+                        r.rate.clear();
+                      }
+                    });
+                    _checkAllocations();
+                  }, _tr(context, "ارز"),
+                      ValueKey('source-currency-$currency')),
+                ],
+                const SizedBox(height: 12),
+                TextField(
+                    controller: label,
+                    decoration: InputDecoration(
+                        labelText: _tr(context, "عنوان یا توضیح (اختیاری)"))),
+                if (!split || command == 'purchase') ...[
+                  const SizedBox(height: 12),
+                  _number(
+                      amount,
+                      command == 'purchase'
+                          ? _tr(context, "کل برداشت (اختیاری)")
+                          : _tr(context, "مبلغ"),
+                      signed: command == 'opening'),
+                ],
+                if (command == 'opening')
+                  Text(_tr(context,
+                      "ماندهٔ اولیه درآمد نیست. برای طرف‌حساب، طلب مثبت و بدهی منفی است.")),
+                if (command == 'exchange' &&
+                    account != null &&
+                    widget.data.accounts.any((a) =>
+                        a.id == account &&
+                        a.kind == AccountKind.counterparty)) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                      child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(_tr(context, "توافق نرخ بدون دریافت پول"),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold)),
+                                Text(_tr(context,
+                                    "اگر نرخ قطعی شده ولی پرداخت هنوز انجام نشده، ارز ماندهٔ همان طرف‌حساب را تبدیل کنید. پرداخت‌های بعدی با انتقال ثبت می‌شوند.")),
+                                if (rows.length == 1 &&
+                                    rows.first.account != account)
+                                  OutlinedButton(
+                                      onPressed: () => setState(() {
+                                            final r = rows.first;
+                                            r.account = account;
+                                            r.currency = widget
+                                                        .data.defaultCurrency !=
+                                                    currency
+                                                ? widget.data.defaultCurrency
+                                                : widget.data.currencies
+                                                    .where((c) =>
+                                                        c.code != currency)
+                                                    .firstOrNull
+                                                    ?.code;
+                                            r.rateMode = r.currency == null
+                                                ? 'both'
+                                                : 'destination';
+                                            r.rateSourcePerDestination = true;
+                                            r.rate.clear();
+                                          }),
+                                      child: Text(_tr(context,
+                                          "تبدیل مانده در همین حساب"))),
+                              ]))),
+                ],
+                if (split || command == 'creditReturn') ...[
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < (split ? rows.length : 1); i++)
+                    Card(
+                        child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(children: [
+                              _accountPicker(
+                                  rows[i].account,
+                                  _targets,
+                                  (v) => setState(() => rows[i].account = v),
+                                  command == 'purchase' ||
+                                          command == 'creditReturn'
+                                      ? _tr(context, "طرف‌حساب")
+                                      : _tr(context, "حساب مقصد"),
+                                  ValueKey(
+                                      'target-$command-$i-${rows[i].account}')),
+                              if (command == 'exchange') ...[
+                                const SizedBox(height: 12),
+                                _currencyPicker(
+                                    rows[i].currency,
+                                    widget.data.currencies
+                                        .where((c) => c.code != currency)
+                                        .toList(),
+                                    (v) => setState(() {
+                                          rows[i].currency = v;
+                                          rows[i].rateMode = 'both';
+                                          rows[i].rate.clear();
+                                        }),
+                                    _tr(context, "ارز مقصد"),
+                                    ValueKey(
+                                        'destination-$i-${rows[i].currency}-$currency')),
+                              ],
+                              if (command == 'exchange') ...[
+                                const SizedBox(height: 12),
+                                if (rows[i].currency != null)
+                                  DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    key: ValueKey(
+                                        'rate-mode-$i-${rows[i].currency}'),
+                                    initialValue: rows[i].rateMode,
+                                    decoration: InputDecoration(
+                                        labelText: _tr(
+                                            context, "روش وارد کردن مبالغ")),
+                                    items: [
+                                      DropdownMenuItem(
+                                          value: 'both',
+                                          child: Text(_tr(context,
+                                              "وارد کردن هر دو مبلغ"))),
+                                      DropdownMenuItem(
+                                          value: 'source',
+                                          child: Text(_tr(
+                                              context, "مبلغ دریافتی + نرخ"))),
+                                      DropdownMenuItem(
+                                          value: 'destination',
+                                          child: Text(
+                                              _tr(context, "مبلغ مبدأ + نرخ"))),
+                                    ],
+                                    onChanged: (v) =>
+                                        setState(() => rows[i].rateMode = v!),
+                                  ),
+                                if (rows[i].rateMode != 'both' &&
+                                    rows[i].currency != null) ...[
+                                  const SizedBox(height: 12),
+                                  DropdownButtonFormField<bool>(
+                                    isExpanded: true,
+                                    initialValue:
+                                        rows[i].rateSourcePerDestination,
+                                    decoration: InputDecoration(
+                                        labelText: _tr(context,
+                                            "قیمت یک واحد از کدام ارز؟")),
+                                    items: [
+                                      DropdownMenuItem(
+                                          value: true,
+                                          child: Text(_tr(
+                                              context, "۱ {0} = چند {1}؟", [
+                                            _spec(rows[i].currency!).name,
+                                            _spec(currency).name
+                                          ]))),
+                                      DropdownMenuItem(
+                                          value: false,
+                                          child: Text(_tr(
+                                              context, "۱ {0} = چند {1}؟", [
+                                            _spec(currency).name,
+                                            _spec(rows[i].currency!).name
+                                          ]))),
+                                    ],
+                                    onChanged: (v) => setState(() {
+                                      rows[i].rateSourcePerDestination = v!;
+                                      rows[i].rate.clear();
+                                    }),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _number(
+                                      rows[i].rate, _tr(context, "نرخ توافقی"),
+                                      precision: 12,
+                                      changed: () => setState(() {})),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                      rows[i].rateSourcePerDestination
+                                          ? '1 ${rows[i].currency!} = ${rows[i].rate.text.isEmpty ? '…' : rows[i].rate.text} $currency'
+                                          : '1 $currency = ${rows[i].rate.text.isEmpty ? '…' : rows[i].rate.text} ${rows[i].currency!}',
+                                      textDirection: TextDirection.ltr,
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                              fontWeight: FontWeight.bold)),
+                                ],
+                                const SizedBox(height: 12),
+                                if (rows[i].rateMode == 'source')
+                                  _computedPreview(rows[i])
+                                else
+                                  _number(
+                                      rows[i].amount,
+                                      _tr(context, "مبلغ کسرشده از مبدأ ({0})",
+                                          [_spec(currency).name]),
+                                      changed: () => setState(() {})),
+                                const SizedBox(height: 12),
+                                if (rows[i].rateMode == 'destination')
+                                  _computedPreview(rows[i])
+                                else
+                                  _number(
+                                      rows[i].second,
+                                      _tr(context, "مبلغ دریافتی مقصد{0}", [
+                                        rows[i].currency == null
+                                            ? ''
+                                            : ' (${_spec(rows[i].currency!).name})'
+                                      ]),
+                                      code: rows[i].currency,
+                                      changed: () => setState(() {})),
+                              ] else if (split) ...[
+                                const SizedBox(height: 12),
+                                _number(
+                                    rows[i].amount,
+                                    command == 'purchase'
+                                        ? _tr(context, "بهای خرید")
+                                        : _tr(context, "مبلغ انتقال")),
+                                if (command == 'purchase') ...[
+                                  SwitchListTile(
+                                      value: rows[i].percent,
+                                      onChanged: (v) => setState(() {
+                                            rows[i].percent = v;
+                                            rows[i].second.clear();
+                                          }),
+                                      title: Text(
+                                          _tr(context, "محاسبه با درصد سود"))),
+                                  const SizedBox(height: 12),
+                                  _number(
+                                      rows[i].second,
+                                      rows[i].percent
+                                          ? _tr(context, "درصد سود")
+                                          : _tr(context, "قیمت فروش (با سود)"),
+                                      precision: rows[i].percent ? 2 : null,
+                                      signed: rows[i].percent),
+                                ],
+                              ],
+                              if (split && rows.length > 1)
+                                TextButton.icon(
+                                    onPressed: () => setState(
+                                        () => rows.removeAt(i).dispose()),
+                                    icon:
+                                        const Icon(Icons.remove_circle_outline),
+                                    label: Text(command == 'purchase'
+                                        ? _tr(context, "حذف سهم")
+                                        : _tr(context, "حذف مقصد"))),
+                            ]))),
+                  if (split)
+                    OutlinedButton.icon(
+                        onPressed: () => setState(() => rows.add(_SplitRow())),
+                        icon: const Icon(Icons.add),
+                        label: Text(command == 'purchase'
+                            ? _tr(context, "افزودن طرف‌حساب")
+                            : _tr(context, "افزودن مقصد دیگر"))),
+                ],
+                if (_canAllocate && _hasOpenPurchases) ...[
+                  OutlinedButton.icon(
+                      onPressed: busy ? null : _manualAllocation,
+                      icon: const Icon(Icons.checklist),
+                      label: Text(allocations == null
+                          ? _tr(context, "انتخاب خریدهای قابل تسویه (اختیاری)")
+                          : _tr(context, "خریدهای انتخاب‌شده: {0}",
+                              [allocations!.length]))),
+                  if (allocations != null)
+                    TextButton(
+                        onPressed: () => setState(() => allocations = null),
+                        child: Text(
+                            _tr(context, "تسویهٔ خودکار از قدیمی‌ترین خرید"))),
+                ],
+                if (widget.data.categories.isNotEmpty &&
+                    const ['income', 'expense', 'purchase', 'exchange']
+                        .contains(command)) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                      isExpanded: true,
+                      initialValue: category,
+                      decoration: InputDecoration(
+                          labelText: _tr(context, "دسته‌بندی (اختیاری)")),
+                      items: [
+                        DropdownMenuItem(
+                            value: null,
+                            child: Text(_tr(context, "بدون دسته‌بندی"))),
+                        for (final c in widget.data.categories)
+                          DropdownMenuItem(
+                              value: c.id,
+                              child:
+                                  Text(c.name, overflow: TextOverflow.ellipsis))
                       ],
-                      if (split) ...[
-                        const SizedBox(height: 8),
-                        _number(
-                            rows[i].amount,
-                            command == 'purchase'
-                                ? 'بهای خرید سهم'
-                                : command == 'exchange'
-                                    ? 'مبلغ مبدأ سهم'
-                                    : 'مبلغ مقصد')
-                      ],
-                      if (command == 'purchase')
-                        SwitchListTile(
-                            value: rows[i].percent,
-                            onChanged: (v) => setState(() {
-                                  rows[i].percent = v;
-                                  rows[i].second.clear();
-                                }),
-                            title: const Text('محاسبه با درصد سود')),
-                      if (command == 'purchase' || command == 'exchange') ...[
-                        const SizedBox(height: 8),
-                        _number(
-                            rows[i].second,
-                            command == 'purchase'
-                                ? (rows[i].percent
-                                    ? 'درصد سود'
-                                    : 'قیمت فروش سهم (با سود)')
-                                : 'مبلغ دریافتی'),
-                      ],
-                      if (split && rows.length > 1)
-                        TextButton.icon(
-                            onPressed: () =>
-                                setState(() => rows.removeAt(i).dispose()),
-                            icon: const Icon(Icons.remove_circle_outline),
-                            label: const Text('حذف سهم')),
-                    ]))),
-          if (split)
-            OutlinedButton.icon(
-                onPressed: () => setState(() => rows.add(_SplitRow())),
-                icon: const Icon(Icons.add),
-                label: const Text('افزودن سهم یا مقصد')),
-        ],
-        if (_canAllocate) ...[
-          OutlinedButton.icon(
-              onPressed: busy ? null : _manualAllocation,
-              icon: const Icon(Icons.checklist),
-              label: Text(allocations == null
-                  ? 'تخصیص دستی پرداخت (اختیاری)'
-                  : 'تخصیص دستی: ${allocations!.length} سهم')),
-          if (allocations != null)
-            TextButton(
-                onPressed: () => setState(() => allocations = null),
-                child: const Text('تسویهٔ خودکار از قدیمی‌ترین خرید')),
-        ],
-        if (widget.data.categories.isNotEmpty &&
-            const ['income', 'expense', 'purchase', 'exchange']
-                .contains(command))
-          DropdownButtonFormField<int>(
-              initialValue: category,
-              decoration:
-                  const InputDecoration(labelText: 'دسته‌بندی (اختیاری)'),
-              items: [
-                const DropdownMenuItem(
-                    value: null, child: Text('بدون دسته‌بندی')),
-                for (final c in widget.data.categories)
-                  DropdownMenuItem(value: c.id, child: Text(c.name))
-              ],
-              onChanged: (v) => setState(() => category = v)),
-        ListTile(
-            title: const Text('تاریخ تراکنش'),
-            subtitle: Text(date.toLocal().toString().substring(0, 10)),
-            trailing: const Icon(Icons.calendar_month),
-            onTap: () async {
-              final selected = await showDatePicker(
-                  context: context,
-                  initialDate: date,
-                  firstDate: DateTime(1900),
-                  lastDate: DateTime.now());
-              if (selected != null && mounted) {
-                setState(() => date = DateUtils.isSameDay(
-                        selected, DateTime.now())
-                    ? DateTime.now()
-                    : DateTime(selected.year, selected.month, selected.day));
-              }
-            }),
-        if (error != null)
-          Text(error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        if (busy) const LinearProgressIndicator(),
-        FilledButton(
-            onPressed: busy ? null : _submit, child: const Text('ثبت')),
-      ]));
+                      onChanged: (v) => setState(() => category = v)),
+                ],
+                const SizedBox(height: 12),
+                ListTile(
+                    title: Text(_tr(context, "تاریخ تراکنش")),
+                    subtitle: Text(_date(context, date, time: false)),
+                    trailing: const Icon(Icons.calendar_month),
+                    onTap: busy
+                        ? null
+                        : () async {
+                            final selected = await showDatePicker(
+                                context: context,
+                                initialDate: date,
+                                firstDate: DateTime(1900),
+                                lastDate: DateTime.now());
+                            if (selected != null && mounted) {
+                              setState(
+                                  () => date = _changeDate(date, selected));
+                            }
+                          }),
+                _timeTile(context, date, (time) => setState(() => date = time),
+                    enabled: !busy),
+                if (error != null)
+                  Text(error!,
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error)),
+                if (busy) const LinearProgressIndicator(),
+                const SizedBox(height: 12),
+                FilledButton(
+                    onPressed: busy ? null : _submit,
+                    child: Text(_tr(context, "ثبت"))),
+              ])));
 }
 
 class _DetailScreen extends StatefulWidget {
@@ -821,7 +1306,9 @@ class _DetailScreen extends StatefulWidget {
       {required this.data,
       required this.repository,
       required this.currency,
-      required this.details});
+      required this.details,
+      this.readOnly = false});
+  final bool readOnly;
   final LedgerSnapshot data;
   final WorkspaceRepository repository;
   final String currency;
@@ -832,10 +1319,14 @@ class _DetailScreen extends StatefulWidget {
 
 class _DetailScreenState extends State<_DetailScreen> {
   bool busy = false;
+  final String _actionId = _requestId();
   String? error;
   String _name(int? id) =>
-      widget.data.accounts.where((a) => a.id == id).firstOrNull?.name ??
-      'حساب #$id';
+      [...widget.data.accounts, ...widget.data.archivedAccounts]
+          .where((a) => a.id == id)
+          .firstOrNull
+          ?.name ??
+      _tr(context, "حساب #{0}", [id]);
   CurrencySpec _spec(String c) =>
       widget.data.currencies.firstWhere((x) => x.code == c);
   Future<void> _act(
@@ -843,21 +1334,21 @@ class _DetailScreenState extends State<_DetailScreen> {
     final confirm = await showDialog<bool>(
         context: context,
         builder: (_) => AlertDialog(
-                title: const Text('تأیید عملیات'),
+                title: Text(_tr(context, "تأیید عملیات")),
                 content: Text(explanation),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(context, false),
-                      child: const Text('انصراف')),
+                      child: Text(_tr(context, "انصراف"))),
                   FilledButton(
                       onPressed: () => Navigator.pop(context, true),
-                      child: const Text('تأیید')),
+                      child: Text(_tr(context, "تأیید"))),
                 ]));
     if (confirm != true || !mounted) return;
     setState(() => busy = true);
     try {
-      await widget.repository.call<int>(command,
-          {...args, 'requestId': _requestId(), 'date': DateTime.now()});
+      await widget.repository.call<int>(
+          command, {...args, 'requestId': _actionId, 'date': DateTime.now()});
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
@@ -870,74 +1361,148 @@ class _DetailScreenState extends State<_DetailScreen> {
     final result = await showDialog<Map<String, Object?>>(
         context: context,
         builder: (_) =>
-            _RefundDialog(data: widget.data, currency: widget.currency));
+            _RefundDialog(data: widget.data, currency: charge.currency));
     if (result != null && mounted) {
       await _act('refund', {...result, 'obligation': charge.id},
-          'مبلغی که واقعاً از فروشگاه برگشته ثبت شود؟');
+          _tr(context, "مبلغی که واقعاً از فروشگاه برگشته ثبت شود؟"));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final d = widget.details;
-    return Scaffold(
-        appBar: AppBar(title: Text(_displayLabel(d.kind, d.label))),
-        body: ListView(padding: const EdgeInsets.all(16), children: [
-          Text(_kindLabel(d.kind)),
-          Text('شناسه: ${d.id}'),
-          if (d.reversedBy != null) const Text('این ثبت اصلاح شده است'),
-          for (final p in d.postings.where((p) => p.account != null))
-            ListTile(
-                title: Text(_name(p.account)),
-                trailing: Text(formatLedgerAmount(p.amount, _spec(p.currency)),
-                    textDirection: TextDirection.ltr)),
-          for (final e in d.exchanges)
-            ListTile(
-                title: const Text('نرخ تاریخی تبدیل'),
-                subtitle:
-                    Text('${e.source.currency} → ${e.destination.currency}'),
-                trailing: Text(e.rate.fraction)),
-          for (final charge in d.charges)
-            Card(
-                child: Column(children: [
-              ListTile(
-                  title: Text('سهم #${charge.id}'),
-                  subtitle: Text(
-                      'هزینه: ${formatLedgerAmount(charge.cost, _spec(widget.currency))}\nقیمت فروش: ${formatLedgerAmount(charge.charge, _spec(widget.currency))}\nطلب باز: ${formatLedgerAmount(charge.outstanding, _spec(widget.currency))}')),
-              if (!charge.cancelled && !charge.corrected)
-                OutlinedButton(
-                    onPressed: busy
-                        ? null
-                        : () => _act('cancel', {'obligation': charge.id},
-                            'فقط تعهد و سود این خرید لغو می‌شود؛ پول واقعی خودکار برنمی‌گردد.'),
-                    child: const Text('لغو سهم')),
-              if (charge.cancelledCost > 0)
-                OutlinedButton(
-                    onPressed: busy ? null : () => _refund(charge),
-                    child: const Text('ثبت برگشت واقعی فروشگاه')),
-            ])),
-          if (error != null) Text(error!),
-          if (busy) const LinearProgressIndicator(),
-          if (d.reversedBy == null &&
-              d.reverses == null &&
-              const [
-                'opening',
-                'income',
-                'expense',
-                'transfer',
-                'exchange',
-                'charge',
-                'allocate',
-                'merchantRefund',
-                'returnCredit'
-              ].contains(d.kind))
-            OutlinedButton(
-                onPressed: busy
-                    ? null
-                    : () => _act('reverse', {'operation': d.id},
-                        'این کار ثبت اشتباه را با یک گردش اصلاحی معکوس می‌کند؛ لغو واقعی خرید نیست.'),
-                child: const Text('اصلاح ثبت اشتباه')),
-        ]));
+    return PopScope(
+        canPop: !busy,
+        child: Scaffold(
+            appBar:
+                AppBar(title: Text(_displayLabel(context, d.kind, d.label))),
+            body: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                children: [
+                  Text(_kindLabel(context, d.kind)),
+                  Text(_tr(context, "شناسه: {0}", [d.id])),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(_tr(context, 'تاریخ و ساعت تراکنش')),
+                    subtitle: Text(_date(context, d.date)),
+                    leading: const Icon(Icons.schedule),
+                  ),
+                  if (d.reversedBy != null)
+                    Text(_tr(context, "این ثبت اصلاح شده است")),
+                  for (final p in d.postings.where((p) => p.account != null))
+                    Card(
+                        child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(_name(p.account)),
+                                  _amountLine(
+                                      context,
+                                      _tr(context, "مبلغ گردش"),
+                                      formatLedgerAmount(
+                                          p.amount, _spec(p.currency)),
+                                      color: _balanceColor(context, p.amount),
+                                      strong: true),
+                                ]))),
+                  for (final e in d.exchanges)
+                    Card(
+                        child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(_tr(context, "نرخ تاریخی تبدیل"),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium),
+                                  Text(
+                                      '${e.source.currency} → ${e.destination.currency}',
+                                      textDirection: TextDirection.ltr),
+                                  SelectableText(e.rate.fraction,
+                                      textDirection: TextDirection.ltr),
+                                ]))),
+                  for (final charge in d.charges)
+                    Card(
+                        child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                      _tr(context, "{0} • سهم #{1}", [
+                                        _name(charge.beneficiary),
+                                        charge.id
+                                      ]),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium),
+                                  const SizedBox(height: 8),
+                                  Text(_tr(
+                                      context,
+                                      "هزینه: {0}\nقیمت فروش: {1}\nطلب باز: {2}",
+                                      [
+                                        formatLedgerAmount(charge.cost,
+                                            _spec(charge.currency)),
+                                        formatLedgerAmount(charge.charge,
+                                            _spec(charge.currency)),
+                                        formatLedgerAmount(charge.outstanding,
+                                            _spec(charge.currency))
+                                      ])),
+                                  const SizedBox(height: 8),
+                                  if (!widget.readOnly &&
+                                      !charge.cancelled &&
+                                      !charge.corrected)
+                                    OutlinedButton(
+                                        onPressed: busy
+                                            ? null
+                                            : () => _act(
+                                                'cancel',
+                                                {'obligation': charge.id},
+                                                _tr(
+                                                    context,
+                                                    "تعهد و سود سهم {0} لغو می‌شود؛ پول واقعی خودکار برنمی‌گردد.",
+                                                    [
+                                                      _name(charge.beneficiary)
+                                                    ])),
+                                        child: Text(_tr(context, "لغو سهم"),
+                                            textAlign: TextAlign.center)),
+                                  if (!widget.readOnly &&
+                                      charge.cancelledCost > 0)
+                                    OutlinedButton(
+                                        onPressed:
+                                            busy ? null : () => _refund(charge),
+                                        child: Text(
+                                            _tr(context,
+                                                "ثبت برگشت واقعی فروشگاه"),
+                                            textAlign: TextAlign.center)),
+                                ]))),
+                  if (error != null) Text(error!),
+                  if (busy) const LinearProgressIndicator(),
+                  if (!widget.readOnly &&
+                      d.reversedBy == null &&
+                      d.reverses == null &&
+                      const [
+                        'opening',
+                        'income',
+                        'expense',
+                        'transfer',
+                        'exchange',
+                        'charge',
+                        'allocate',
+                        'merchantRefund',
+                        'returnCredit'
+                      ].contains(d.kind))
+                    OutlinedButton(
+                        onPressed: busy
+                            ? null
+                            : () => _act(
+                                'reverse',
+                                {'operation': d.id},
+                                _tr(context,
+                                    "این کار ثبت اشتباه را با یک گردش اصلاحی معکوس می‌کند؛ لغو واقعی خرید نیست.")),
+                        child: Text(_tr(context, "اصلاح ثبت اشتباه"))),
+                ])));
   }
 }
 
@@ -960,26 +1525,42 @@ class _RefundDialogState extends State<_RefundDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-          title: const Text('عودت وجه فروشگاه'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
+          title: Text(_tr(context, "عودت وجه فروشگاه")),
+          content: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
             DropdownButtonFormField<int>(
+                isExpanded: true,
                 initialValue: account,
-                decoration: const InputDecoration(labelText: 'حساب دریافت'),
+                decoration:
+                    InputDecoration(labelText: _tr(context, "حساب دریافت")),
                 items: [
                   for (final a in widget.data.accounts
                       .where((a) => a.kind == AccountKind.owned))
-                    DropdownMenuItem(value: a.id, child: Text(a.name))
+                    DropdownMenuItem(
+                        value: a.id,
+                        child: Text(a.name, overflow: TextOverflow.ellipsis))
                 ],
                 onChanged: (v) => setState(() => account = v)),
+            const SizedBox(height: 12),
             TextField(
                 controller: amount,
+                textDirection: TextDirection.ltr,
+                inputFormatters: [
+                  LedgerAmountFormatter(
+                      precision: widget.data.currencies
+                          .firstWhere((c) => c.code == widget.currency)
+                          .exponent)
+                ],
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(labelText: 'مبلغ واقعی')),
-          ]),
+                decoration:
+                    InputDecoration(labelText: _tr(context, "مبلغ واقعی"))),
+          ])),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('انصراف')),
+                child: Text(_tr(context, "انصراف"))),
             FilledButton(
                 onPressed: account != null && amount.text.isNotEmpty
                     ? () => Navigator.pop(context, <String, Object?>{
@@ -988,7 +1569,7 @@ class _RefundDialogState extends State<_RefundDialog> {
                           'amount': normalizeLedgerAmount(amount.text)
                         })
                     : null,
-                child: const Text('ثبت'))
+                child: Text(_tr(context, "ثبت")))
           ]);
 }
 
@@ -1021,7 +1602,7 @@ class _AllocationDialogState extends State<_AllocationDialog> {
         if (value.trim().isEmpty) continue;
         final amount = widget.currency.parse(normalizeLedgerAmount(value));
         if (amount < 0 || amount > o.outstanding) {
-          throw StateError('مبلغ تخصیص بیشتر از طلب یا منفی است');
+          throw StateError(_tr(context, "مبلغ تخصیص بیشتر از طلب یا منفی است"));
         }
         if (amount > 0) result[o.id] = amount;
       }
@@ -1033,27 +1614,39 @@ class _AllocationDialogState extends State<_AllocationDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-          title: const Text('تخصیص پرداخت'),
+          title: Text(_tr(context, "تخصیص پرداخت")),
           content: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text(
-                'مبلغ هر سهم را مشخص کنید. باقی‌مانده در اعتبار طرف‌حساب می‌ماند.'),
+            Text(_tr(context,
+                "مبلغ هر سهم را مشخص کنید. باقی‌مانده در اعتبار طرف‌حساب می‌ماند.")),
             for (final o in widget.obligations)
               Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: TextField(
                       controller: fields[o.id],
+                      textDirection: TextDirection.ltr,
+                      inputFormatters: [
+                        LedgerAmountFormatter(
+                            precision: widget.currency.exponent)
+                      ],
+                      keyboardType: TextInputType.numberWithOptions(
+                          decimal: widget.currency.exponent > 0),
                       decoration: InputDecoration(
-                          labelText:
-                              'خرید #${o.operation} • مانده ${formatLedgerAmount(o.outstanding, widget.currency)}'))),
+                          labelText: _tr(
+                              context, "خرید #{0} / سهم #{1} • مانده {2}", [
+                        o.operation,
+                        o.id,
+                        formatLedgerAmount(o.outstanding, widget.currency)
+                      ])))),
             if (widget.obligations.isEmpty)
-              const Text('طلب خرید بازی وجود ندارد.'),
+              Text(_tr(context, "طلب خرید بازی وجود ندارد.")),
             if (error != null) Text(error!),
           ])),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('انصراف')),
-            FilledButton(onPressed: _submit, child: const Text('تأیید تخصیص'))
+                child: Text(_tr(context, "انصراف"))),
+            FilledButton(
+                onPressed: _submit, child: Text(_tr(context, "تأیید تخصیص")))
           ]);
 }

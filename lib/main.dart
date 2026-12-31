@@ -1,8 +1,7 @@
 import 'package:cash_lens/logic/account/bloc/account_bloc.dart';
-import 'package:cash_lens/logic/financial_core/workspace_repository.dart';
+import 'package:cash_lens/logic/financial_core/workspace_catalog.dart';
 import 'package:cash_lens/presentation/financial_core/workspace_app.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:path/path.dart' as p;
 import 'dart:io';
 import 'package:sqlite3_flutter_libs/sqlite3_flutter_libs.dart';
 import 'package:cash_lens/logic/constants/database/database.dart';
@@ -24,9 +23,7 @@ Future<void> main(List<String> arguments) async {
       await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
     }
     final directory = await getApplicationDocumentsDirectory();
-    runApp(LedgerWorkspaceApp(
-        repository:
-            WorkspaceRepository(p.join(directory.path, 'cash-lens-v2'))));
+    runApp(LedgerCatalogApp(catalog: WorkspaceCatalog(directory.path)));
     return;
   }
   Database.initialize();

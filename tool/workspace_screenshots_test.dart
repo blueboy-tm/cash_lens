@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:cash_lens/logic/financial_core/ledger.dart';
 import 'package:cash_lens/logic/financial_core/workspace_repository.dart';
 import 'package:cash_lens/presentation/financial_core/workspace_app.dart';
+import 'package:cash_lens/presentation/financial_core/workspace_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -127,8 +128,14 @@ void main() {
         ]
       });
     });
+    final preferences = WorkspacePreferences();
+    addTearDown(preferences.dispose);
+    if (Platform.environment['CASH_LENS_SCREENSHOT_THEME'] == 'dark') {
+      preferences.update(themeMode: ThemeMode.dark);
+    }
     await tester.pumpWidget(RepaintBoundary(
-        key: boundary, child: LedgerWorkspaceApp(repository: repo)));
+        key: boundary,
+        child: LedgerWorkspaceApp(repository: repo, preferences: preferences)));
     await waitFor(find.text('10,070.00 TRY'));
     await capture('01-dashboard.png');
     await tester.tap(find.text('حساب‌ها'));

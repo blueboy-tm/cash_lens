@@ -47,6 +47,9 @@ void main() {
       await waitFor(tester, find.text('123.45 TRY'));
       await tester.pumpAndSettle();
       expect(find.text('123.45 TRY'), findsWidgets);
+      expect(find.text('درآمد مستقیم'), findsOneWidget);
+      expect(find.text('کل عایدی قطعی'), findsOneWidget);
+      expect(find.text('خالص پس از هزینه'), findsOneWidget);
       await tester.tap(find.text('حساب‌ها'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Bank'));
