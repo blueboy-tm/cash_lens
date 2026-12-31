@@ -1,12 +1,14 @@
+import 'dart:io';
+
 import 'package:cash_lens/logic/account/bloc/account_bloc.dart';
 import 'package:cash_lens/logic/backup/backup_restore.dart';
+import 'package:cash_lens/logic/backup/backup_export.dart';
 import 'package:cash_lens/logic/constants/database/database.dart';
 import 'package:cash_lens/logic/dashboard/cubit/dashboard_cubit.dart';
 import 'package:cash_lens/presentation/base/theme/cash_lens_theme.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:intl/intl.dart' show DateFormat;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -22,18 +24,52 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _restoring = false;
   bool _applyingBackup = false;
+  bool _exporting = false;
 
-  void getBackup() async {
-    final dbFolder = await getApplicationDocumentsDirectory();
-    SharePlus.instance.share(ShareParams(
-      title: 'Cash Lens Backup',
-      text: 'cash_lens_${DateFormat('y-M-d', 'en').format(DateTime.now())}',
-      files: [XFile(p.join(dbFolder.path, 'cash_lens.sqlite'))],
-    ));
+  Future<void> getBackup() async {
+    if (_restoring || _exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final timestamp = DateTime.now()
+          .toIso8601String()
+          .split('.')
+          .first
+          .replaceAll('T', '_')
+          .replaceAll(':', '-');
+      final name = 'cash_lens_$timestamp';
+      if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
+        final destination = await FilePicker.platform.saveFile(
+          dialogTitle: 'ذخیره فایل پشتیبان',
+          fileName: '$name.sqlite',
+          type: FileType.custom,
+          allowedExtensions: ['sqlite'],
+          lockParentWindow: true,
+        );
+        if (!mounted || destination == null) return;
+        final dbFolder = await getApplicationDocumentsDirectory();
+        await BackupExport.save(
+          Database.instance,
+          destination: destination,
+          activePath: p.join(dbFolder.path, 'cash_lens.sqlite'),
+        );
+        if (mounted) _notify('فایل پشتیبان با موفقیت ذخیره شد.');
+      } else {
+        final dbFolder = await getApplicationDocumentsDirectory();
+        await SharePlus.instance.share(ShareParams(
+          title: 'Cash Lens Backup',
+          text: name,
+          files: [XFile(p.join(dbFolder.path, 'cash_lens.sqlite'))],
+        ));
+      }
+    } catch (_) {
+      if (mounted) _notify('ذخیره فایل پشتیبان انجام نشد. دوباره تلاش کنید.');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
   }
 
   Future<void> restoreBackup() async {
-    if (_restoring) return;
+    if (_restoring || _exporting) return;
     setState(() => _restoring = true);
     var restored = false;
     try {
@@ -171,8 +207,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   color: CashLensTheme.accent),
                               title: const Text('گرفتن فایل پشتیبانی'),
                               subtitle: const Text('ذخیره نسخه‌ای از اطلاعات'),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: _restoring ? null : getBackup),
+                              trailing: _exporting
+                                  ? const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2))
+                                  : const Icon(Icons.chevron_right),
+                              onTap:
+                                  _restoring || _exporting ? null : getBackup),
                           const Divider(height: 1, indent: 16, endIndent: 16),
                           ListTile(
                               leading: const Icon(Icons.restore_rounded,
@@ -187,7 +230,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       child: CircularProgressIndicator(
                                           strokeWidth: 2))
                                   : const Icon(Icons.chevron_right),
-                              onTap: _restoring ? null : restoreBackup),
+                              onTap: _restoring || _exporting
+                                  ? null
+                                  : restoreBackup),
                         ])),
                     const SizedBox(height: 24),
                     Text('برنامه',

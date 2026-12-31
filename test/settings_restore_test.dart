@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cash_lens/logic/account/bloc/account_bloc.dart';
 import 'package:cash_lens/logic/constants/database/database.dart';
@@ -11,6 +12,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'support/test_database.dart';
+
+class ExportPicker extends FilePicker {
+  ExportPicker({this.fail = false});
+  final bool fail;
+  String? suggestedName;
+  @override
+  Future<String?> saveFile({
+    String? dialogTitle,
+    String? fileName,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Uint8List? bytes,
+    bool lockParentWindow = false,
+  }) async {
+    suggestedName = fileName;
+    if (fail) throw const FileSystemException('fixture failure');
+    return null;
+  }
+}
 
 class FixturePicker extends FilePicker {
   FixturePicker(this.file);
@@ -29,13 +50,14 @@ class FixturePicker extends FilePicker {
     bool withReadStream = false,
     bool lockParentWindow = false,
     bool readSequential = false,
-  }) async => FilePickerResult([
-    PlatformFile(
-      path: file.path,
-      name: 'invalid.sqlite',
-      size: file.lengthSync(),
-    ),
-  ]);
+  }) async =>
+      FilePickerResult([
+        PlatformFile(
+          path: file.path,
+          name: 'invalid.sqlite',
+          size: file.lengthSync(),
+        ),
+      ]);
 }
 
 void main() {
@@ -115,5 +137,36 @@ void main() {
       () => db.transactionSum(account: account),
     );
     expect(amount, 42);
+  });
+
+  testWidgets(
+      'desktop backup opens save picker and cancellation changes nothing',
+      (tester) async {
+    final picker = ExportPicker();
+    FilePicker.platform = picker;
+    await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('گرفتن فایل پشتیبانی'));
+    await tester.pumpAndSettle();
+    expect(picker.suggestedName, endsWith('.sqlite'));
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(
+        await tester.runAsync(() => db.transactionSum(account: account)), 42);
+  });
+
+  testWidgets('desktop save picker errors are shown instead of crashing',
+      (tester) async {
+    final picker = ExportPicker(fail: true);
+    FilePicker.platform = picker;
+    await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('گرفتن فایل پشتیبانی'));
+    await tester.pumpAndSettle();
+    expect(picker.suggestedName, endsWith('.sqlite'));
+    expect(find.text('ذخیره فایل پشتیبان انجام نشد. دوباره تلاش کنید.'),
+        findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }
