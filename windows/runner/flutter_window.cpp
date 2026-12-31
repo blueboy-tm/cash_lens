@@ -1,6 +1,9 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <variant>
+
+#include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -27,6 +30,34 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  window_appearance_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "cash_lens/window_appearance",
+          &flutter::StandardMethodCodec::GetInstance());
+  window_appearance_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() != "setDarkMode") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* argument = call.arguments();
+        const auto* dark = argument != nullptr ? std::get_if<bool>(argument)
+                                              : nullptr;
+        if (dark == nullptr) {
+          result->Error("invalid-argument", "setDarkMode expects a boolean.");
+          return;
+        }
+        if (!SetDarkMode(*dark)) {
+          result->Error("appearance-unavailable",
+                        "Native dark window decorations are unavailable.");
+          return;
+        }
+        result->Success();
+      });
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -40,6 +71,10 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (window_appearance_channel_) {
+    window_appearance_channel_->SetMethodCallHandler(nullptr);
+    window_appearance_channel_.reset();
+  }
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
