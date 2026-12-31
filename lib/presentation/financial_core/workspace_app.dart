@@ -586,22 +586,24 @@ String _balanceLabel(BuildContext context, AccountKind kind, int amount) =>
                 : _tr(context, "بدهی من"))
         : (amount < 0 ? _tr(context, "کسری موجودی") : _tr(context, "موجودی"));
 Widget _amountLine(BuildContext context, String label, String value,
-    {Color? color, bool strong = false}) {
+    {Color? color, bool strong = false, bool compact = false}) {
+  final theme = Theme.of(context);
+  final baseStyle = compact ? theme.textTheme.bodySmall : null;
   return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: EdgeInsets.symmetric(vertical: compact ? 2 : 4),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
             child: Text(label,
-                style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant))),
+                style: (baseStyle ?? const TextStyle())
+                    .copyWith(color: theme.colorScheme.onSurfaceVariant))),
         const SizedBox(width: 10),
         Flexible(
             child: Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: Text(value,
                     textDirection: TextDirection.ltr,
-                    style: TextStyle(
-                        color: color ?? Theme.of(context).colorScheme.onSurface,
+                    style: (baseStyle ?? const TextStyle()).copyWith(
+                        color: color ?? theme.colorScheme.onSurface,
                         fontWeight:
                             strong ? FontWeight.w700 : FontWeight.w500)))),
       ]));
@@ -1813,6 +1815,14 @@ class _StatementScreenState extends State<_StatementScreen> {
                               formatLedgerAmount(entry.amount, _spec),
                               color: _balanceColor(context, entry.amount),
                               strong: true),
+                          if (entry.purchaseCost != null &&
+                              entry.purchaseCost != entry.amount)
+                            _amountLine(context, _tr(context, "بهای خرید"),
+                                formatLedgerAmount(entry.purchaseCost!, _spec),
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                                compact: true),
                           _amountLine(
                               context,
                               _balanceLabel(context, widget.account.kind,
