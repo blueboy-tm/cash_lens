@@ -1077,42 +1077,27 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
         ],
         for (final a in _data!.accounts)
           Card(
-              child: ListTile(
-            leading: Icon(a.kind == AccountKind.owned
-                ? Icons.account_balance_wallet_outlined
-                : Icons.person_outline),
-            title: Text(a.name),
-            subtitle: Column(
+            key: ValueKey('account-card-${a.id}'),
+            child: InkWell(
+              onTap: _busy ? null : () => _statement(a),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SizedBox(height: 4),
-                  Text(a.kind == AccountKind.owned
-                      ? _tr(context, "حساب خودم")
-                      : _tr(context, "طرف‌حساب")),
-                  const SizedBox(height: 8),
-                  for (final balance in a.balances.entries)
-                    _amountLine(
-                        context,
-                        _balanceLabel(context, a.kind, balance.value),
-                        _money(balance.value, balance.key),
-                        color: _balanceColor(context, balance.value),
-                        strong: true),
-                  for (final e in a.estimates.entries)
-                    Text(
-                        _tr(context, "معادل تقریبی: {0}",
-                            [_money(e.value.minor, e.value.currency)]),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant)),
-                ]),
-            contentPadding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
-            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              PopupMenuButton<String>(
-                  tooltip: _tr(context, "مدیریت حساب"),
-                  enabled: !_busy,
-                  onSelected: (action) => _accountAction(a, action),
-                  itemBuilder: (_) => [
+                  ListTile(
+                    leading: Icon(a.kind == AccountKind.owned
+                        ? Icons.account_balance_wallet_outlined
+                        : Icons.person_outline),
+                    title: Text(a.name),
+                    subtitle: Text(a.kind == AccountKind.owned
+                        ? _tr(context, "حساب خودم")
+                        : _tr(context, "طرف‌حساب")),
+                    contentPadding:
+                        const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 0),
+                    trailing: PopupMenuButton<String>(
+                      tooltip: _tr(context, "مدیریت حساب"),
+                      enabled: !_busy,
+                      onSelected: (action) => _accountAction(a, action),
+                      itemBuilder: (_) => [
                         PopupMenuItem(
                             value: 'edit',
                             child: Text(_tr(context, "ویرایش حساب"))),
@@ -1124,10 +1109,40 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
                           PopupMenuItem(
                               value: 'delete',
                               child: Text(_tr(context, "حذف حساب"))),
-                      ]),
-            ]),
-            onTap: _busy ? null : () => _statement(a),
-          )),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding:
+                        const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final balance in a.balances.entries)
+                          _amountLine(
+                              context,
+                              _balanceLabel(context, a.kind, balance.value),
+                              _money(balance.value, balance.key),
+                              color: _balanceColor(context, balance.value),
+                              strong: true),
+                        for (final e in a.estimates.entries)
+                          Text(
+                              _tr(context, "معادل تقریبی: {0}",
+                                  [_money(e.value.minor, e.value.currency)]),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         if (_data!.accounts.isEmpty)
           Center(child: Text(_tr(context, "حسابی پیدا نشد"))),
         if (_data!.archivedAccounts.isNotEmpty)
