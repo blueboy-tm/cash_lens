@@ -25,16 +25,22 @@ class _AccountInputState extends State<AccountInput> {
   @override
   void initState() {
     super.initState();
-    searchAccount('').then(
-      (value) => setState(
-        () {
-          accounts = value;
-          if (widget.value != null) {
-            account = value.firstWhere((element) => element.id == widget.value);
-          }
-        },
-      ),
-    );
+    _load();
+  }
+
+  String? error;
+  Future<void> _load() async {
+    try {
+      final result = await searchAccount('');
+      if (!mounted) return;
+      setState(() {
+        accounts = result;
+        account = result.where((a) => a.id == widget.value).firstOrNull;
+        error = null;
+      });
+    } catch (_) {
+      if (mounted) setState(() => error = 'بارگذاری حساب‌ها ناموفق بود');
+    }
   }
 
   AccountData? account;
@@ -42,32 +48,35 @@ class _AccountInputState extends State<AccountInput> {
 
   @override
   Widget build(BuildContext context) {
-    return CustomDropdown<AccountData>.searchRequest(
-      futureRequest: searchAccount,
-      onChanged: widget.onChanged,
-      initialItem: account,
-      items: accounts,
-      listItemBuilder: (context, item, isSelected, onItemSelect) {
-        return Text(item.title);
-      },
-      hintText: widget.hintText ?? 'حساب',
-      searchHintText: 'جستجو...',
-      noResultFoundText: 'هیچ حسابی یافت نشد!',
-      headerBuilder: (context, selectedItem, _) => Text(selectedItem.title),
-      decoration: CustomDropdownDecoration(
-        closedBorder: Border.all(
-          color: const Color.fromARGB(255, 0, 0, 0),
-          width: .75,
-          strokeAlign: -1,
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (error != null) TextButton(onPressed: _load, child: Text(error!)),
+      CustomDropdown<AccountData>.searchRequest(
+        futureRequest: searchAccount,
+        onChanged: widget.onChanged,
+        initialItem: account,
+        items: accounts,
+        listItemBuilder: (context, item, isSelected, onItemSelect) {
+          return Text(item.title);
+        },
+        hintText: widget.hintText ?? 'حساب',
+        searchHintText: 'جستجو...',
+        noResultFoundText: 'هیچ حسابی یافت نشد!',
+        headerBuilder: (context, selectedItem, _) => Text(selectedItem.title),
+        decoration: CustomDropdownDecoration(
+          closedBorder: Border.all(
+            color: const Color.fromARGB(255, 0, 0, 0),
+            width: .75,
+            strokeAlign: -1,
+          ),
+          closedFillColor: Colors.transparent,
         ),
-        closedFillColor: Colors.transparent,
-      ),
-      validator: (value) {
-        if (value == null) {
-          return 'لطفا حساب مرتبط را انتخاب کنید.';
-        }
-        return null;
-      },
-    );
+        validator: (value) {
+          if (value == null) {
+            return 'لطفا حساب مرتبط را انتخاب کنید.';
+          }
+          return null;
+        },
+      )
+    ]);
   }
 }
