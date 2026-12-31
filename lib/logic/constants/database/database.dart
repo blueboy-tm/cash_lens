@@ -271,7 +271,7 @@ class Database extends _$Database {
   Future<IncomeCost> incomeCost(
       {required List<AccountData> accounts,
       DateTime? from,
-      DateTime? to}) async {
+      DateTime? toExclusive}) async {
     final sql =
         "(${List.generate(accounts.length, (index) => accounts[index].id).join(', ')})";
     String dateSql = "";
@@ -280,9 +280,9 @@ class Database extends _$Database {
       dateSql += ' AND "date" >= ?';
       dateVars.add(Variable(from));
     }
-    if (to != null) {
-      dateSql += ' AND "date" <= ?';
-      dateVars.add(Variable(to));
+    if (toExclusive != null) {
+      dateSql += ' AND "date" < ?';
+      dateVars.add(Variable(toExclusive));
     }
     final income = (await customSelect(
           'SELECT SUM(amount) as value FROM "txn" WHERE "account" IN $sql AND "amount" > 0$dateSql;',

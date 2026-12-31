@@ -5,41 +5,46 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 part 'dashboard_state.dart';
 
 class DashboardCubit extends Cubit<DashboardState> {
-  DashboardCubit() : super(DashboardState());
+  DashboardCubit({DateTime Function()? now})
+    : _now = now ?? DateTime.now,
+      super(DashboardState());
 
-  void reload() async {
-    final date = DateTime.now();
+  final DateTime Function() _now;
+
+  Future<void> reload() async {
+    final date = _now();
     final accounts = await Database.instance.personalAccounts();
 
     final balances = <double>[];
     for (final account in accounts) {
       balances.add(await Database.instance.transactionSum(account: account.id));
     }
-    emit(state.copyWith(
-      account: accounts,
-      balances: balances,
-      accountsLoaded: true,
-    ));
-    emit(state.copyWith(
-      day: await Database.instance.incomeCost(
-        accounts: accounts,
-        from: DateTime(date.year, date.month, date.day, 0, 0, 0),
-        to: DateTime(date.year, date.month, date.day, 23, 59, 59),
+    emit(
+      state.copyWith(
+        account: accounts,
+        balances: balances,
+        accountsLoaded: true,
       ),
-      month: await Database.instance.incomeCost(
-        accounts: accounts,
-        from: DateTime(date.year, date.month, 1, 0, 0, 0),
-        to: DateTime(date.year, date.month,
-            DateTime(date.year, date.month + 1, 0).day, 23, 59, 59),
+    );
+    emit(
+      state.copyWith(
+        day: await Database.instance.incomeCost(
+          accounts: accounts,
+          from: DateTime(date.year, date.month, date.day),
+          toExclusive: DateTime(date.year, date.month, date.day + 1),
+        ),
+        month: await Database.instance.incomeCost(
+          accounts: accounts,
+          from: DateTime(date.year, date.month),
+          toExclusive: DateTime(date.year, date.month + 1),
+        ),
+        year: await Database.instance.incomeCost(
+          accounts: accounts,
+          from: DateTime(date.year, 1),
+          toExclusive: DateTime(date.year + 1),
+        ),
+        all: await Database.instance.incomeCost(accounts: accounts),
       ),
-      year: await Database.instance.incomeCost(
-        accounts: accounts,
-        from: DateTime(date.year, 1),
-        to: DateTime(date.year, 12),
-      ),
-      all: await Database.instance.incomeCost(
-        accounts: accounts,
-      ),
-    ));
+    );
   }
 }
