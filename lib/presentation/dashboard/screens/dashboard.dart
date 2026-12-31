@@ -462,6 +462,8 @@ class _AccountRow extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return Material(
         color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
             onTap: onTap,
             borderRadius: BorderRadius.circular(18),

@@ -23,7 +23,7 @@ class EditTransactionScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('افزودن تراکنش'),
+        title: const Text(title),
       ),
       body: BlocListener<TransactionBloc, TransactionState>(
         listener: (context, state) {

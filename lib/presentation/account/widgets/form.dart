@@ -57,7 +57,7 @@ class _AccountFormState extends State<AccountForm> {
               labelText: 'عنوان حساب',
             ),
           ),
-          const SizedBox(height: 15),
+          const SizedBox(height: 12),
           TextFormField(
             controller: description,
             maxLines: 4,
@@ -66,7 +66,7 @@ class _AccountFormState extends State<AccountForm> {
               labelText: 'توضیحات',
             ),
           ),
-          const SizedBox(height: 15),
+          const SizedBox(height: 12),
           DatePicker(
             value: createdDate,
             onChanged: (value) {
@@ -76,7 +76,7 @@ class _AccountFormState extends State<AccountForm> {
             },
             labelText: 'تاریخ ایجاد',
           ),
-          const SizedBox(height: 15),
+          const SizedBox(height: 12),
           Row(
             children: [
               Transform.scale(
@@ -98,7 +98,9 @@ class _AccountFormState extends State<AccountForm> {
             ],
           ),
           const SizedBox(height: 20),
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
             children: [
               ElevatedButton(
                 onPressed: () {
@@ -113,28 +115,30 @@ class _AccountFormState extends State<AccountForm> {
                 },
                 child: widget.label,
               ),
-              const SizedBox(width: 10),
               if (widget.onDelete != null)
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color.fromARGB(255, 251, 103, 103),
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: () {
-                    // TODO: create a new dialog
-                    widget.onDelete?.call();
-                    // CoolAlert.show(
-                    //   context: context,
-                    //   type: CoolAlertType.confirm,
-                    //   cancelBtnText: 'بستن',
-                    //   confirmBtnText: 'حذف',
-                    //   title: 'از حذف حساب مطمعن هستید؟',
-                    //   titleTextStyle: const TextStyle(
-                    //     fontSize: 16,
-                    //     fontWeight: FontWeight.w700,
-                    //   ),
-                    //   onConfirmBtnTap: () => widget.onDelete?.call(),
-                    // );
+                  onPressed: () async {
+                    final approved = await showDialog<bool>(
+                        context: context,
+                        builder: (_) => AlertDialog(
+                                title: const Text('تأیید حذف'),
+                                content: const Text(
+                                    'حذف حساب، تراکنش‌های مرتبط آن را نیز حذف می‌کند. ادامه می‌دهید؟'),
+                                actions: [
+                                  TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(context, false),
+                                      child: const Text('انصراف')),
+                                  FilledButton(
+                                      onPressed: () =>
+                                          Navigator.pop(context, true),
+                                      child: const Text('حذف'))
+                                ]));
+                    if (approved == true && mounted) widget.onDelete?.call();
                   },
                   child: const Text(
                     'حذف',

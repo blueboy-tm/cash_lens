@@ -185,6 +185,8 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
     final text = Theme.of(context).textTheme;
     return Material(
         color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () =>
               context.pushNamed('editTransaction', extra: [txn, queries]),

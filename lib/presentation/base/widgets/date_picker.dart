@@ -26,7 +26,8 @@ class DatePicker extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        Column(
+        Expanded(
+            child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
@@ -41,17 +42,15 @@ class DatePicker extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
               onTap: () async {
                 final now = DateTime.now();
+                final min = now.subtract(const Duration(days: 365 * 40));
+                final max = now.add(const Duration(days: 365 * 40));
                 final date = await showDatePicker(
                   context: context,
-                  firstDate: now.subtract(
-                    const Duration(days: 365 * 40),
-                  ),
-                  lastDate: now.add(
-                    const Duration(days: 365 * 40),
-                  ),
+                  firstDate: value.isBefore(min) ? value : min,
+                  lastDate: value.isAfter(max) ? value : max,
                   initialDate: value,
                 );
-                if (date == null) {
+                if (date == null || !context.mounted) {
                   return;
                 }
                 onChanged.call(DateTime(
@@ -79,7 +78,7 @@ class DatePicker extends StatelessWidget {
                   initialTime: TimeOfDay.fromDateTime(value),
                   context: context,
                 );
-                if (time == null) {
+                if (time == null || !context.mounted) {
                   return;
                 }
                 onChanged.call(DateTime(
@@ -101,7 +100,7 @@ class DatePicker extends StatelessWidget {
               ),
             ),
           ],
-        ),
+        )),
       ],
     );
   }
