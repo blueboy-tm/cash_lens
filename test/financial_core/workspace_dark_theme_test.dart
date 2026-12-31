@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cash_lens/presentation/base/theme/cash_lens_theme.dart';
 import 'package:cash_lens/presentation/financial_core/workspace_window_appearance.dart';
 import 'package:flutter/material.dart';
@@ -68,5 +70,5 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls.map((call) => call.method).toSet(), {'setDarkMode'});
     expect(calls.map((call) => call.arguments), [false, true, false]);
-  });
+  }, skip: !Platform.isLinux && !Platform.isWindows);
 }
