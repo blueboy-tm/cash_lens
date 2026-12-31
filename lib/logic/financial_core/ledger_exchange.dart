@@ -175,6 +175,26 @@ extension FinancialExchange on FinancialLedger {
             }
             final total =
                 MinorUnits.sum(destinations.map((d) => d.sourceMinor));
+            // Changing the currency of an existing receivable is not actual
+            // payment of a purchase. Until linked re-denomination is supported,
+            // permit agreements only on unallocated positive principal.
+            final internalAgreement =
+                targets.any((t) => t.$1.account == a.account);
+            if (internalAgreement && a.kind == AccountKind.counterparty) {
+              if (targets.any((t) => t.$1.account != a.account)) {
+                throw StateError(
+                    'Separate a rate agreement from actual payments');
+              }
+              if (_outstanding(a) > 0 ||
+                  total > _balance(a) ||
+                  _available(a) > 0) {
+                throw StateError(
+                    'Rate lock requires unallocated positive receivable; open purchases and advances must retain their original settlement link');
+              }
+              if (allocations != null && allocations.isNotEmpty) {
+                throw StateError('Rate agreements do not settle purchases');
+              }
+            }
             _handlePayment(op, a, total, allocations);
             final lines = [_Line.bucket(a, -total)];
             for (final (b, d) in targets) {
@@ -304,6 +324,14 @@ extension FinancialExchange on FinancialLedger {
             throw StateError('This linked event needs a dedicated correction');
           }
 
+          for (final q in _db.select('''
+            SELECT DISTINCT q.bucket_id,q.cost_bucket FROM obligation q
+              WHERE q.operation_id=? OR q.id IN(SELECT obligation_id FROM allocation WHERE operation_id=?)
+              OR q.id IN(SELECT obligation_id FROM merchant_refund WHERE operation_id=?)
+            ''', [original, original, original])) {
+            _requireActiveBucket(_bucketById(q['bucket_id'] as int));
+            _requireActiveBucket(_bucketById(q['cost_bucket'] as int));
+          }
           // Credit created by the original cannot disappear under an active
           // allocation, repayment or consumer from a later operation.
           for (final credit in _db.select(

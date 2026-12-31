@@ -10,6 +10,7 @@ export 'money.dart';
 part 'ledger_settlement.dart';
 part 'ledger_exchange.dart';
 part 'ledger_reads.dart';
+part 'ledger_audit.dart';
 
 enum AccountKind { owned, counterparty }
 
@@ -69,6 +70,11 @@ class FinancialReport {
   final int tradeCost;
   final int tradeCharge;
   final int fxFees;
+
+  /// Direct receipts plus realized trade/FX result, before ordinary expenses.
+  /// Expected margin, transfers and opening balances are deliberately excluded.
+  int get realizedEarnings =>
+      MinorUnits.sum([income, realizedMargin, realizedFx]);
 
   int get realizedNet => MinorUnits.sum([
         income,
@@ -135,6 +141,7 @@ class FinancialLedger {
   }
 
   void _initialize() {
+    _db.execute('PRAGMA trusted_schema=OFF');
     final appId = _db.select('PRAGMA application_id').single.values.single;
     final version = _db.select('PRAGMA user_version').single.values.single;
     if (appId != financialApplicationId) {
@@ -235,9 +242,18 @@ class FinancialLedger {
   }
 
   void updateAccount(int account,
-          {required String name, String? preferredCurrency, int? category}) =>
+          {required String name,
+          String? preferredCurrency,
+          int? category,
+          AccountKind? kind}) =>
       _atomic(() {
-        _account(account);
+        final old = _account(account);
+        if (kind != null &&
+            kind.name != old['kind'] &&
+            _hasAccountHistory(account)) {
+          throw StateError(
+              'Account type cannot change after financial activity');
+        }
         if (category != null &&
             _db.select('SELECT id FROM category WHERE id=? AND archived=0',
                 [category]).isEmpty) {
@@ -246,8 +262,37 @@ class FinancialLedger {
         final code =
             preferredCurrency == null ? null : currency(preferredCurrency).code;
         _db.execute(
-            'UPDATE ledger_account SET name=?, default_currency=COALESCE(?,default_currency),category_id=? WHERE id=?',
-            [_requiredText(name), code, category, account]);
+            'UPDATE ledger_account SET name=?, default_currency=COALESCE(?,default_currency),category_id=?,kind=COALESCE(?,kind) WHERE id=?',
+            [_requiredText(name), code, category, kind?.name, account]);
+      });
+
+  /// Include zero-cost obligations and reversed history, not just nonzero
+  /// balances. Every reference to a bucket is protected.
+  bool _hasAccountHistory(int account) {
+    _account(account);
+    return _db.select("""
+      SELECT 1 FROM bucket b WHERE b.account_id=? AND (
+        EXISTS(SELECT 1 FROM posting p WHERE p.bucket_id=b.id) OR
+        EXISTS(SELECT 1 FROM exchange_leg e WHERE e.source_bucket=b.id OR e.destination_bucket=b.id) OR
+        EXISTS(SELECT 1 FROM obligation o WHERE o.bucket_id=b.id OR o.cost_bucket=b.id) OR
+        EXISTS(SELECT 1 FROM credit c WHERE c.bucket_id=b.id) OR
+        EXISTS(SELECT 1 FROM valuation_lot v WHERE v.bucket_id=b.id)) LIMIT 1
+      """, [account]).isNotEmpty;
+  }
+
+  void deleteUnusedAccount(int account) => _atomic(() {
+        if (_hasAccountHistory(account)) {
+          throw StateError(
+              'Accounts with history must be archived, not deleted');
+        }
+        _db.execute('DELETE FROM bucket WHERE account_id=?', [account]);
+        _db.execute('DELETE FROM ledger_account WHERE id=?', [account]);
+      });
+
+  void restoreAccount(int account) => _atomic(() {
+        _account(account);
+        _db.execute(
+            'UPDATE ledger_account SET archived=0 WHERE id=?', [account]);
       });
 
   int createCategory(String name) => _atomic(() {
@@ -402,8 +447,10 @@ class FinancialLedger {
           throw StateError('Operation is not balanced per currency');
         }
         for (final entry in bucketChanges.entries) {
-          MinorUnits.checked(
-              BigInt.from(_balance(_bucketById(entry.key))) + entry.value);
+          MinorUnits.checked(entry.value);
+          final bucket = _bucketById(entry.key);
+          _requireActiveBucket(bucket);
+          MinorUnits.checked(BigInt.from(_balance(bucket)) + entry.value);
         }
         // Plain owned-account entries can be backdated. The first core
         // refuses backdating through later settlement/basis activity rather
@@ -444,8 +491,59 @@ class FinancialLedger {
             accountStatement(AccountPosition(b.account, b.currency));
           }
         }
+        // Prevent a balanced journal write from leaving invalid historical basis
+        // or an unreadable statement/aggregate. All metadata and postings roll
+        // back together if a correction would strand a lot.
+        for (final bucketId in bucketChanges.keys) {
+          final b = _bucketById(bucketId);
+          _validateBucketPosition(b);
+        }
+        for (final summary in positions().values) {
+          summary.net;
+        }
         return id;
       });
+
+  void _requireActiveBucket(_Bucket bucket) {
+    if (_account(bucket.account)['archived'] == 1) {
+      throw StateError(
+          'Restore archived accounts before changing linked operations');
+    }
+  }
+
+  void _validateBucketPosition(_Bucket bucket) {
+    final current = _balance(bucket);
+    if (bucket.kind == AccountKind.counterparty &&
+        BigInt.from(current) -
+                BigInt.from(_outstanding(bucket)) +
+                BigInt.from(_available(bucket)) <
+            BigInt.zero) {
+      throw StateError('Unattributed counterparty credit');
+    }
+    var remaining = BigInt.zero;
+    for (final lot in _db
+        .select('SELECT * FROM valuation_lot WHERE bucket_id=?', [bucket.id])) {
+      final id = lot['id'] as int;
+      final quantity = lot['quantity'] as int,
+          basis = lot['basis_minor'] as int;
+      final used = _sumQuery(
+          'SELECT quantity FROM lot_use WHERE lot_id=? AND reversed_by IS NULL',
+          [id]);
+      final usedBasis = _sumQuery(
+          'SELECT basis_minor FROM lot_use WHERE lot_id=? AND reversed_by IS NULL',
+          [id]);
+      if (used > quantity ||
+          usedBasis > basis ||
+          (lot['reversed_by'] != null && used != 0)) {
+        throw StateError('Invalid valuation lot consumption');
+      }
+      if (lot['reversed_by'] == null) remaining += BigInt.from(quantity - used);
+    }
+    if (remaining > BigInt.from(math.max(0, current))) {
+      throw StateError(
+          'Valuation exceeds position; correct dependent events first');
+    }
+  }
 
   void _positive(int amount) {
     MinorUnits.validate(amount);

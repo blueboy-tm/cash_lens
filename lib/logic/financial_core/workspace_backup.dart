@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'ledger.dart';
+import '../backup/publish_backup.dart';
 import 'ledger_schema.dart';
 import 'legacy_transition.dart';
 
@@ -30,6 +31,7 @@ abstract final class WorkspaceBackup {
     } else {
       final check = FinancialLedger.open(destination);
       try {
+        check.verifyBackupSchema();
         check.verifyIntegrity();
       } finally {
         check.close();
@@ -55,7 +57,7 @@ abstract final class WorkspaceBackup {
           FileSystemEntityType.notFound) {
         throw StateError('Choose a new backup filename');
       }
-      File(snapshot).renameSync(target.path);
+      publishNewBackupSync(snapshot, target.path);
     } finally {
       stage.deleteSync(recursive: true);
     }

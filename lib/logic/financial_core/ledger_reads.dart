@@ -7,15 +7,32 @@ class LedgerAccount {
       required this.kind,
       required this.archived,
       required this.balances,
+      this.hasHistory = false,
+      this.estimates = const {},
       this.defaultCurrency,
       this.categoryId});
   final int id;
   final String name;
   final AccountKind kind;
   final bool archived;
+  final bool hasHistory;
   final Map<String, int> balances;
+  final Map<String, BalanceEstimate> estimates;
   final String? defaultCurrency;
   final int? categoryId;
+}
+
+/// Indicative display only; never changes a posting or report.
+class BalanceEstimate {
+  const BalanceEstimate(
+      {required this.currency,
+      required this.minor,
+      required this.date,
+      required this.rate});
+  final String currency;
+  final int minor;
+  final DateTime date;
+  final ExactExchangeRate rate;
 }
 
 class PositionSummary {
@@ -126,7 +143,8 @@ extension FinancialLedgerReads on FinancialLedger {
         _db.execute('UPDATE category SET archived=1 WHERE id=?', [category]);
       });
 
-  List<LedgerAccount> accounts({bool includeArchived = false}) =>
+  List<LedgerAccount> accounts(
+          {bool includeArchived = false, bool includeEstimates = false}) =>
       List.unmodifiable(_db
           .select(
               'SELECT * FROM ledger_account ${includeArchived ? '' : 'WHERE archived=0'} ORDER BY name,id')
@@ -144,10 +162,72 @@ extension FinancialLedgerReads on FinancialLedger {
             name: row['name'] as String,
             kind: AccountKind.values.byName(row['kind'] as String),
             archived: row['archived'] == 1,
+            hasHistory: _hasAccountHistory(id),
             balances: Map.unmodifiable(balances),
+            estimates: includeEstimates
+                ? Map.unmodifiable({
+                    for (final entry in balances.entries)
+                      if (entry.value != 0 &&
+                          defaultCurrency != null &&
+                          entry.key != defaultCurrency)
+                        if (_estimate(
+                                id, entry.key, entry.value, defaultCurrency!)
+                            case final v?)
+                          entry.key: v
+                  })
+                : const {},
             defaultCurrency: row['default_currency'] as String?,
             categoryId: row['category_id'] as int?);
       }));
+
+  /// Latest non-reversed direct exchange touching this account's actual
+  /// currency bucket. No external rate or guessed cross-rate is used.
+  BalanceEstimate? _estimate(
+      int account, String source, int amount, String target) {
+    final rows = _db.select("""
+      SELECT o.effective_ms,
+        CASE WHEN s.account_id=? AND s.currency=? THEN e.source_minor ELSE e.destination_minor END AS from_minor,
+        CASE WHEN s.account_id=? AND s.currency=? THEN e.destination_minor ELSE e.source_minor END AS to_minor
+      FROM exchange_leg e
+      JOIN operation o ON o.id=e.operation_id
+      JOIN bucket s ON s.id=e.source_bucket
+      JOIN bucket d ON d.id=e.destination_bucket
+      WHERE ((s.account_id=? AND s.currency=? AND d.currency=?) OR
+             (d.account_id=? AND d.currency=? AND s.currency=?))
+        AND NOT EXISTS(SELECT 1 FROM operation rev WHERE rev.reverses_id=o.id)
+      ORDER BY o.effective_ms DESC,o.id DESC,e.id DESC LIMIT 1
+      """, [
+      account,
+      source,
+      account,
+      source,
+      account,
+      source,
+      target,
+      account,
+      source,
+      target
+    ]);
+    if (rows.isEmpty) return null;
+    final r = rows.single;
+    final from = r['from_minor'] as int, to = r['to_minor'] as int;
+    // An estimate must not prevent opening an otherwise valid financial diary.
+    try {
+      return BalanceEstimate(
+          currency: target,
+          minor: MinorUnits.roundedRatio(
+              BigInt.from(amount) * BigInt.from(to), BigInt.from(from)),
+          date: DateTime.fromMillisecondsSinceEpoch(r['effective_ms'] as int,
+              isUtc: true),
+          rate: ExactExchangeRate(
+              source: currency(source),
+              destination: currency(target),
+              sourceMinor: from,
+              destinationMinor: to));
+    } on RangeError {
+      return null;
+    }
+  }
 
   Map<String, PositionSummary> positions() {
     final owned = <String, List<int>>{},
@@ -192,6 +272,7 @@ extension FinancialLedgerReads on FinancialLedger {
     if (sums.values.any((v) => v != BigInt.zero)) {
       throw StateError('Unbalanced operation');
     }
+    _auditMetadata();
     for (final q in _db.select('SELECT * FROM obligation')) {
       final id = q['id'] as int;
       final (cost, charge) = _remainingChargeAmounts(q);
@@ -234,38 +315,7 @@ extension FinancialLedgerReads on FinancialLedger {
     }
     for (final b in _db.select('SELECT id FROM bucket')) {
       final bucket = _bucketById(b['id'] as int);
-      final current = _balance(bucket);
-      if (bucket.kind == AccountKind.counterparty &&
-          BigInt.from(current) -
-                  BigInt.from(_outstanding(bucket)) +
-                  BigInt.from(_available(bucket)) <
-              BigInt.zero) {
-        throw StateError('Unattributed counterparty credit');
-      }
-      var remaining = BigInt.zero;
-      for (final lot in _db.select(
-          'SELECT * FROM valuation_lot WHERE bucket_id=?', [bucket.id])) {
-        final id = lot['id'] as int;
-        final quantity = lot['quantity'] as int,
-            basis = lot['basis_minor'] as int;
-        final used = _sumQuery(
-            'SELECT quantity FROM lot_use WHERE lot_id=? AND reversed_by IS NULL',
-            [id]);
-        final usedBasis = _sumQuery(
-            'SELECT basis_minor FROM lot_use WHERE lot_id=? AND reversed_by IS NULL',
-            [id]);
-        if (used > quantity ||
-            usedBasis > basis ||
-            (lot['reversed_by'] != null && used != 0)) {
-          throw StateError('Invalid valuation lot consumption');
-        }
-        if (lot['reversed_by'] == null) {
-          remaining += BigInt.from(quantity - used);
-        }
-      }
-      if (remaining > BigInt.from(math.max(0, current))) {
-        throw StateError('Valuation exceeds position');
-      }
+      _validateBucketPosition(bucket);
       accountStatement(AccountPosition(bucket.account, bucket.currency));
     }
   }

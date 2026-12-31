@@ -31,6 +31,8 @@ class ObligationStatus {
   const ObligationStatus({
     required this.id,
     required this.operation,
+    required this.beneficiary,
+    required this.currency,
     required this.cost,
     required this.charge,
     required this.outstanding,
@@ -42,6 +44,8 @@ class ObligationStatus {
   });
   final int id;
   final int operation;
+  final int beneficiary;
+  final String currency;
   final int cost;
   final int charge;
   final int outstanding;
@@ -218,6 +222,8 @@ extension FinancialSettlements on FinancialLedger {
       return ObligationStatus(
           id: id,
           operation: row['operation_id'] as int,
+          beneficiary: position.account,
+          currency: cur,
           cost: cost,
           charge: charge,
           outstanding:
@@ -247,15 +253,26 @@ extension FinancialSettlements on FinancialLedger {
     }
     _notBefore(op, c['operation_id'] as int);
     _notBefore(op, q['operation_id'] as int);
+    _requireActiveBucket(_bucketById(q['bucket_id'] as int));
     for (final prior in _db.select("""
-      SELECT operation_id FROM allocation WHERE reversed_by IS NULL
-      AND (obligation_id=? OR credit_id=?)
+      SELECT operation_id,reversed_by FROM allocation WHERE obligation_id=? OR credit_id=?
       """, [obligation, credit])) {
       _notBefore(op, prior['operation_id'] as int);
+      if (prior['reversed_by'] != null) {
+        _notBefore(op, prior['reversed_by'] as int);
+      }
     }
     for (final prior in _db.select(
-        'SELECT operation_id FROM credit_use WHERE credit_id=? AND reversed_by IS NULL',
+        'SELECT operation_id,reversed_by FROM credit_use WHERE credit_id=?',
         [credit])) {
+      _notBefore(op, prior['operation_id'] as int);
+      if (prior['reversed_by'] != null) {
+        _notBefore(op, prior['reversed_by'] as int);
+      }
+    }
+    for (final prior in _db.select(
+        'SELECT operation_id FROM charge_cancellation WHERE obligation_id=?',
+        [obligation])) {
       _notBefore(op, prior['operation_id'] as int);
     }
     final (cost, charge) = _remainingChargeAmounts(q);
@@ -278,14 +295,19 @@ extension FinancialSettlements on FinancialLedger {
 
   void _useCredit(int op, int credit, int amount) {
     _positive(amount);
-    final row = _db
-        .select('SELECT operation_id FROM credit WHERE id=?', [credit]).single;
+    final row = _db.select(
+        'SELECT operation_id,bucket_id FROM credit WHERE id=?',
+        [credit]).single;
     _notBefore(op, row['operation_id'] as int);
+    _requireActiveBucket(_bucketById(row['bucket_id'] as int));
     for (final table in ['allocation', 'credit_use']) {
       for (final prior in _db.select(
-          'SELECT operation_id FROM $table WHERE credit_id=? AND reversed_by IS NULL',
+          'SELECT operation_id,reversed_by FROM $table WHERE credit_id=?',
           [credit])) {
         _notBefore(op, prior['operation_id'] as int);
+        if (prior['reversed_by'] != null) {
+          _notBefore(op, prior['reversed_by'] as int);
+        }
       }
     }
     if (amount > _creditRemaining(credit)) {
@@ -518,6 +540,16 @@ extension FinancialSettlements on FinancialLedger {
               _notBefore(op, earlier['operation_id'] as int);
             }
             final b = _bucketById(q['bucket_id'] as int);
+            _requireActiveBucket(b);
+            _requireActiveBucket(_bucketById(q['cost_bucket'] as int));
+            for (final prior in _db.select(
+                'SELECT operation_id,reversed_by FROM allocation WHERE obligation_id=?',
+                [obligation])) {
+              _notBefore(op, prior['operation_id'] as int);
+              if (prior['reversed_by'] != null) {
+                _notBefore(op, prior['reversed_by'] as int);
+              }
+            }
             final category = _marginCategory(obligation);
             final released = <({int credit, int amount})>[];
             for (final row in _db.select(
@@ -580,6 +612,7 @@ extension FinancialSettlements on FinancialLedger {
           build: (op) {
             _positive(amount);
             final q = _obligation(obligation);
+            _requireActiveBucket(_bucketById(q['bucket_id'] as int));
             final (cancelledCost, _) = _cancelledAmounts(obligation);
             if (cancelledCost == 0) {
               throw StateError(

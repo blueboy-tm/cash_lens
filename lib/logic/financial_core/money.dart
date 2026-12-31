@@ -102,3 +102,37 @@ class ExactExchangeRate {
     return '${numerator ~/ divisor}/${denominator ~/ divisor}';
   }
 }
+
+/// An explicit quote in source major units per one destination major unit.
+/// Convert either direction with exact rational arithmetic and the target
+/// currency's precision. Both actual amounts still go into the journal.
+class ExchangeQuote {
+  ExchangeQuote(String sourcePerDestination) {
+    final match = RegExp(r'^([0-9]{1,18})(?:\.([0-9]{1,12}))?$')
+        .firstMatch(sourcePerDestination.trim());
+    if (match == null) throw const FormatException('Invalid exchange rate');
+    final fraction = match.group(2) ?? '';
+    numerator = BigInt.parse(match.group(1)! + fraction);
+    denominator = BigInt.from(10).pow(fraction.length);
+    if (numerator <= BigInt.zero) {
+      throw const FormatException('Rate must be positive');
+    }
+  }
+  late final BigInt numerator, denominator;
+
+  int sourceFor(int destinationMinor, CurrencySpec source,
+          CurrencySpec destination) =>
+      MinorUnits.roundedRatio(
+          BigInt.from(destinationMinor) *
+              numerator *
+              BigInt.from(10).pow(source.exponent),
+          denominator * BigInt.from(10).pow(destination.exponent));
+
+  int destinationFor(
+          int sourceMinor, CurrencySpec source, CurrencySpec destination) =>
+      MinorUnits.roundedRatio(
+          BigInt.from(sourceMinor) *
+              denominator *
+              BigInt.from(10).pow(destination.exponent),
+          numerator * BigInt.from(10).pow(source.exponent));
+}
