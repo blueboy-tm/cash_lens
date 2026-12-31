@@ -1,0 +1,382 @@
+part of 'ledger.dart';
+
+class LedgerAccount {
+  const LedgerAccount(
+      {required this.id,
+      required this.name,
+      required this.kind,
+      required this.archived,
+      required this.balances,
+      this.defaultCurrency,
+      this.categoryId});
+  final int id;
+  final String name;
+  final AccountKind kind;
+  final bool archived;
+  final Map<String, int> balances;
+  final String? defaultCurrency;
+  final int? categoryId;
+}
+
+class PositionSummary {
+  const PositionSummary(
+      {required this.owned, required this.receivable, required this.payable});
+  final int owned;
+  final int receivable;
+  final int payable;
+  int get net => MinorUnits.sum([owned, receivable, -payable]);
+}
+
+class LedgerCategory {
+  const LedgerCategory(this.id, this.name, this.archived);
+  final int id;
+  final String name;
+  final bool archived;
+}
+
+class AllocationDetail {
+  const AllocationDetail(
+      {required this.id,
+      required this.operation,
+      required this.creditOperation,
+      required this.obligation,
+      required this.chargeOperation,
+      required this.amount,
+      required this.realizedMargin,
+      this.reversedBy});
+  final int id;
+  final int operation;
+  final int creditOperation;
+  final int obligation;
+  final int chargeOperation;
+  final int amount;
+  final int realizedMargin;
+  final int? reversedBy;
+}
+
+class OperationDetails {
+  const OperationDetails(
+      {required this.id,
+      required this.kind,
+      required this.label,
+      required this.date,
+      required this.postings,
+      required this.charges,
+      required this.allocations,
+      required this.exchanges,
+      this.categoryId,
+      this.reverses,
+      this.reversedBy});
+  final int id;
+  final String kind;
+  final String label;
+  final DateTime date;
+  final List<JournalPosting> postings;
+  final List<ObligationStatus> charges;
+  final List<AllocationDetail> allocations;
+  final List<ExchangeDetails> exchanges;
+  final int? categoryId;
+  final int? reverses;
+  final int? reversedBy;
+}
+
+class StatementEntry {
+  const StatementEntry({
+    required this.operationId,
+    required this.kind,
+    required this.label,
+    required this.date,
+    required this.amount,
+    required this.balanceAfter,
+    this.categoryId,
+    this.reversesOperation,
+  });
+  final int operationId;
+  final String kind;
+  final String label;
+  final DateTime date;
+  final int amount;
+  final int balanceAfter;
+  final int? categoryId;
+  final int? reversesOperation;
+}
+
+/// Read projections for an eventual UI adapter. No user-facing screen is
+/// switched to the new ledger until the legacy transition is designed.
+extension FinancialLedgerReads on FinancialLedger {
+  List<CurrencySpec> currencies() => List.unmodifiable(_db
+      .select('SELECT * FROM currency ORDER BY code')
+      .map((row) => CurrencySpec(
+          code: row['code'] as String,
+          name: row['name'] as String,
+          exponent: row['exponent'] as int)));
+
+  List<LedgerCategory> categories({bool includeArchived = false}) =>
+      List.unmodifiable(_db
+          .select(
+              'SELECT * FROM category ${includeArchived ? '' : 'WHERE archived=0'} ORDER BY name,id')
+          .map((row) => LedgerCategory(
+              row['id'] as int, row['name'] as String, row['archived'] == 1)));
+
+  void archiveCategory(int category) => _atomic(() {
+        if (_db
+            .select('SELECT id FROM category WHERE id=?', [category]).isEmpty) {
+          throw ArgumentError('Unknown category');
+        }
+        _db.execute('UPDATE category SET archived=1 WHERE id=?', [category]);
+      });
+
+  List<LedgerAccount> accounts({bool includeArchived = false}) =>
+      List.unmodifiable(_db
+          .select(
+              'SELECT * FROM ledger_account ${includeArchived ? '' : 'WHERE archived=0'} ORDER BY name,id')
+          .map((row) {
+        final id = row['id'] as int;
+        final balances = <String, int>{};
+        for (final b in _db.select(
+            'SELECT currency FROM bucket WHERE account_id=? ORDER BY currency',
+            [id])) {
+          final code = b['currency'] as String;
+          balances[code] = balance(AccountPosition(id, code));
+        }
+        return LedgerAccount(
+            id: id,
+            name: row['name'] as String,
+            kind: AccountKind.values.byName(row['kind'] as String),
+            archived: row['archived'] == 1,
+            balances: Map.unmodifiable(balances),
+            defaultCurrency: row['default_currency'] as String?,
+            categoryId: row['category_id'] as int?);
+      }));
+
+  Map<String, PositionSummary> positions() {
+    final owned = <String, List<int>>{},
+        receivable = <String, List<int>>{},
+        payable = <String, List<int>>{};
+    for (final account in accounts(includeArchived: true)) {
+      account.balances.forEach((code, amount) {
+        if (account.kind == AccountKind.owned) {
+          owned.putIfAbsent(code, () => []).add(amount);
+        } else if (amount >= 0) {
+          receivable.putIfAbsent(code, () => []).add(amount);
+        } else {
+          payable.putIfAbsent(code, () => []).add(-amount);
+        }
+      });
+    }
+    return Map.unmodifiable({
+      for (final code in {...owned.keys, ...receivable.keys, ...payable.keys})
+        code: PositionSummary(
+            owned: MinorUnits.sum(owned[code] ?? []),
+            receivable: MinorUnits.sum(receivable[code] ?? []),
+            payable: MinorUnits.sum(payable[code] ?? []))
+    });
+  }
+
+  /// Validate file integrity and financial invariants. Useful for future
+  /// backup/restore and migration checks; never mutate a ledger during audit.
+  void verifyIntegrity() {
+    if (_db
+            .select('PRAGMA integrity_check')
+            .any((r) => r.values.single != 'ok') ||
+        _db.select('PRAGMA foreign_key_check').isNotEmpty) {
+      throw StateError('SQLite integrity or foreign key check failed');
+    }
+    final sums = <(int, String), BigInt>{};
+    for (final p
+        in _db.select('SELECT operation_id,currency,amount FROM posting')) {
+      final key = (p['operation_id'] as int, p['currency'] as String);
+      sums.update(key, (v) => v + BigInt.from(p['amount'] as int),
+          ifAbsent: () => BigInt.from(p['amount'] as int));
+    }
+    if (sums.values.any((v) => v != BigInt.zero)) {
+      throw StateError('Unbalanced operation');
+    }
+    for (final q in _db.select('SELECT * FROM obligation')) {
+      final id = q['id'] as int;
+      final (cost, charge) = _remainingChargeAmounts(q);
+      final allocated = _allocated(id);
+      if (cost < 0 ||
+          charge < 0 ||
+          allocated > charge ||
+          ((q['cancelled_by'] != null || q['corrected_by'] != null) &&
+              allocated != 0)) {
+        throw StateError('Invalid obligation or allocation');
+      }
+      if (charge > 0 &&
+          q['corrected_by'] == null &&
+          q['cancelled_by'] == null &&
+          _activeMargin(id) !=
+              MinorUnits.proportional(
+                  MinorUnits.sum([charge, -cost]), allocated, charge)) {
+        throw StateError('Margin does not reconcile to the settlement portion');
+      }
+    }
+    for (final c in _db.select('SELECT id,reversed_by FROM credit')) {
+      if (c['reversed_by'] == null) {
+        _creditRemaining(c['id'] as int);
+      } else {
+        for (final table in ['allocation', 'credit_use']) {
+          if (_db.select(
+              'SELECT id FROM $table WHERE credit_id=? AND reversed_by IS NULL',
+              [c['id']]).isNotEmpty) {
+            throw StateError('Reversed credit still has a consumer');
+          }
+        }
+      }
+    }
+    if (_db.select("""
+      SELECT a.id FROM allocation a JOIN credit c ON c.id=a.credit_id
+      JOIN obligation q ON q.id=a.obligation_id
+      WHERE a.reversed_by IS NULL AND c.bucket_id!=q.bucket_id
+      """).isNotEmpty) {
+      throw StateError('Cross-account allocation');
+    }
+    for (final b in _db.select('SELECT id FROM bucket')) {
+      final bucket = _bucketById(b['id'] as int);
+      final current = _balance(bucket);
+      if (bucket.kind == AccountKind.counterparty &&
+          BigInt.from(current) -
+                  BigInt.from(_outstanding(bucket)) +
+                  BigInt.from(_available(bucket)) <
+              BigInt.zero) {
+        throw StateError('Unattributed counterparty credit');
+      }
+      var remaining = BigInt.zero;
+      for (final lot in _db.select(
+          'SELECT * FROM valuation_lot WHERE bucket_id=?', [bucket.id])) {
+        final id = lot['id'] as int;
+        final quantity = lot['quantity'] as int,
+            basis = lot['basis_minor'] as int;
+        final used = _sumQuery(
+            'SELECT quantity FROM lot_use WHERE lot_id=? AND reversed_by IS NULL',
+            [id]);
+        final usedBasis = _sumQuery(
+            'SELECT basis_minor FROM lot_use WHERE lot_id=? AND reversed_by IS NULL',
+            [id]);
+        if (used > quantity ||
+            usedBasis > basis ||
+            (lot['reversed_by'] != null && used != 0)) {
+          throw StateError('Invalid valuation lot consumption');
+        }
+        if (lot['reversed_by'] == null) {
+          remaining += BigInt.from(quantity - used);
+        }
+      }
+      if (remaining > BigInt.from(math.max(0, current))) {
+        throw StateError('Valuation exceeds position');
+      }
+      accountStatement(AccountPosition(bucket.account, bucket.currency));
+    }
+  }
+
+  /// Inspect the original operation, its visible and internal postings,
+  /// related charges, later credit allocations and exact currency legs.
+  OperationDetails operationDetails(int operation) {
+    final rows = _db.select('SELECT * FROM operation WHERE id=?', [operation]);
+    if (rows.isEmpty) throw ArgumentError('Unknown operation');
+    final row = rows.single;
+    final chargePositions = _db.select("""
+      SELECT DISTINCT b.account_id,b.currency FROM obligation q JOIN bucket b ON b.id=q.bucket_id
+      WHERE q.operation_id=? OR q.cancelled_by=? OR q.corrected_by=? OR q.id IN(
+        SELECT obligation_id FROM charge_cancellation WHERE operation_id=?
+      )
+      """, [operation, operation, operation, operation]);
+    final chargeIds = _db
+        .select("""
+      SELECT q.id FROM obligation q WHERE q.operation_id=? OR q.cancelled_by=? OR q.corrected_by=? OR q.id IN(
+        SELECT obligation_id FROM charge_cancellation WHERE operation_id=?
+      )
+      """, [operation, operation, operation, operation])
+        .map((r) => r['id'] as int)
+        .toSet();
+    final charges = <ObligationStatus>[];
+    for (final p in chargePositions) {
+      charges.addAll(obligations(
+              AccountPosition(p['account_id'] as int, p['currency'] as String))
+          .where((q) => chargeIds.contains(q.id)));
+    }
+    final allocations = _db
+        .select("""
+      SELECT a.*,c.operation_id AS credit_operation,q.operation_id AS charge_operation
+      FROM allocation a JOIN credit c ON c.id=a.credit_id JOIN obligation q ON q.id=a.obligation_id
+      WHERE a.operation_id=? OR a.reversed_by=? OR c.operation_id=? OR q.operation_id=?
+      ORDER BY a.id
+      """, [operation, operation, operation, operation])
+        .map((a) => AllocationDetail(
+            id: a['id'] as int,
+            operation: a['operation_id'] as int,
+            creditOperation: a['credit_operation'] as int,
+            obligation: a['obligation_id'] as int,
+            chargeOperation: a['charge_operation'] as int,
+            amount: a['amount'] as int,
+            realizedMargin: a['margin'] as int,
+            reversedBy: a['reversed_by'] as int?))
+        .toList();
+    final reversal =
+        _db.select('SELECT id FROM operation WHERE reverses_id=?', [operation]);
+    return OperationDetails(
+        id: operation,
+        kind: row['kind'] as String,
+        label: row['label'] as String,
+        date: DateTime.fromMillisecondsSinceEpoch(row['effective_ms'] as int,
+            isUtc: true),
+        postings: postings(operation),
+        charges: List.unmodifiable(charges),
+        allocations: List.unmodifiable(allocations),
+        exchanges: exchangeLegs(operation),
+        categoryId: row['category_id'] as int?,
+        reverses: row['reverses_id'] as int?,
+        reversedBy: reversal.isEmpty ? null : reversal.single['id'] as int);
+  }
+
+  /// One visible statement row per real operation in this account/currency,
+  /// despite multiple postings (e.g. a split charge). Date ranges preserve the
+  /// preceding running balance. Ordering is effective date then operation ID.
+  List<StatementEntry> accountStatement(AccountPosition position,
+      {DateTime? from, DateTime? toExclusive, bool newestFirst = true}) {
+    _account(position.account);
+    final code = currency(position.currency).code;
+    final rows = _db.select('''
+      SELECT o.*,p.amount FROM posting p JOIN bucket b ON b.id=p.bucket_id
+      JOIN operation o ON o.id=p.operation_id
+      WHERE b.account_id=? AND b.currency=?
+      ORDER BY o.effective_ms,o.id,p.id
+      ''', [position.account, code]);
+    final fromMs = from?.toUtc().millisecondsSinceEpoch;
+    final toMs = toExclusive?.toUtc().millisecondsSinceEpoch;
+    final result = <StatementEntry>[];
+    int balance = 0;
+    sqlite.Row? pending;
+    var delta = BigInt.zero;
+    void finish() {
+      final row = pending;
+      if (row == null) return;
+      final change = MinorUnits.checked(delta);
+      balance = MinorUnits.sum([balance, change]);
+      final ms = row['effective_ms'] as int;
+      if ((fromMs == null || ms >= fromMs) && (toMs == null || ms < toMs)) {
+        result.add(StatementEntry(
+            operationId: row['id'] as int,
+            kind: row['kind'] as String,
+            label: row['label'] as String,
+            date: DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
+            amount: change,
+            balanceAfter: balance,
+            categoryId: row['category_id'] as int?,
+            reversesOperation: row['reverses_id'] as int?));
+      }
+    }
+
+    for (final row in rows) {
+      if (pending?['id'] != row['id']) {
+        finish();
+        pending = row;
+        delta = BigInt.zero;
+      }
+      delta += BigInt.from(row['amount'] as int);
+    }
+    finish();
+    return List.unmodifiable(newestFirst ? result.reversed : result);
+  }
+}
