@@ -7,14 +7,18 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/open.dart';
 
 import 'ledger.dart';
+import 'ledger_labels.dart';
 import 'legacy_transition.dart';
 import 'workspace_backup.dart';
+import 'workspace_account_order.dart';
 
 class LedgerSnapshot {
   const LedgerSnapshot(this.currencies, this.accounts, this.categories,
-      this.positions, this.reports, this.defaultCurrency);
+      this.positions, this.reports, this.defaultCurrency,
+      {this.archivedAccounts = const []});
   final List<CurrencySpec> currencies;
   final List<LedgerAccount> accounts;
+  final List<LedgerAccount> archivedAccounts;
   final List<LedgerCategory> categories;
   final Map<String, PositionSummary> positions;
   final Map<String, FinancialReport> reports;
@@ -139,7 +143,8 @@ class WorkspaceRepository {
           final currencies = l.currencies();
           return LedgerSnapshot(
               currencies,
-              l.accounts(),
+              WorkspaceAccountOrder.apply(
+                  workspace, l.accounts(includeEstimates: true)),
               l.categories(),
               l.positions(),
               {
@@ -148,7 +153,15 @@ class WorkspaceRepository {
                       from: a['from'] as DateTime?,
                       toExclusive: a['toExclusive'] as DateTime?)
               },
-              l.defaultCurrency);
+              l.defaultCurrency,
+              archivedAccounts: l
+                  .accounts(includeArchived: true, includeEstimates: true)
+                  .where((a) => a.archived)
+                  .toList());
+        case 'accountOverview':
+          return l
+              .accounts(includeArchived: true, includeEstimates: true)
+              .singleWhere((x) => x.id == a['account']);
         case 'currency':
           l.addCurrency(a['value'] as CurrencySpec);
           return null;
@@ -156,13 +169,32 @@ class WorkspaceRepository {
           l.setDefaultCurrency(a['currency'] as String);
           return null;
         case 'account':
-          return l.createAccount(a['name'] as String, a['kind'] as AccountKind,
+          final newId = l.createAccount(
+              a['name'] as String, a['kind'] as AccountKind,
               preferredCurrency: a['currency'] as String?, category: category);
+          WorkspaceAccountOrder.appendNew(workspace, newId);
+          return newId;
+        case 'reorderAccounts':
+          WorkspaceAccountOrder.reorder(workspace,
+              l.accounts(includeArchived: true), a['accounts'] as List<int>);
+          return null;
         case 'renameAccount':
           l.updateAccount(a['account'] as int,
               name: a['name'] as String,
               preferredCurrency: a['currency'] as String?,
-              category: category);
+              category: category,
+              kind: a['kind'] as AccountKind?);
+          return null;
+        case 'deleteAccount':
+          final deletedId = a['account'] as int;
+          l.deleteUnusedAccount(deletedId);
+          WorkspaceAccountOrder.forget(workspace, deletedId);
+          return null;
+        case 'archiveAccount':
+          l.archiveAccount(a['account'] as int);
+          return null;
+        case 'restoreAccount':
+          l.restoreAccount(a['account'] as int);
           return null;
         case 'category':
           return l.createCategory(a['name'] as String);
@@ -273,12 +305,21 @@ class WorkspaceRepository {
               requestId: id(), original: a['operation'] as int, date: date);
         case 'statement':
           final query = (a['search'] as String? ?? '').trim().toLowerCase();
+          final localizedKinds =
+              (a['localizedKinds'] as Map<String, String>?) ?? const {};
           final rows = l
               .accountStatement(position('account'))
               .where((r) =>
                   query.isEmpty ||
                   r.label.toLowerCase().contains(query) ||
-                  r.kind.toLowerCase().contains(query))
+                  r.kind.toLowerCase().contains(query) ||
+                  (localizedKinds[r.kind] ?? '')
+                      .toLowerCase()
+                      .contains(query) ||
+                  ledgerDisplayLabel(r.kind, r.label)
+                      .toLowerCase()
+                      .contains(query) ||
+                  ledgerKindLabel(r.kind).toLowerCase().contains(query))
               .toList();
           final pages = math.max(1, (rows.length + 49) ~/ 50);
           final page = (a['page'] as int? ?? 1).clamp(1, pages);

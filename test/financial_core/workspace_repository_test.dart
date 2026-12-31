@@ -79,6 +79,27 @@ void main() {
             'statement', {'account': bank, 'currency': 'TRY', 'page': 1});
     expect(statement.count, 3);
     expect(statement.rows.first.balanceAfter, 1007000);
+    final localized = await reopened
+        .call<({List<StatementEntry> rows, int page, int pages, int count})>(
+            'statement', {
+      'account': bank,
+      'currency': 'TRY',
+      'page': 1,
+      'search': 'تبدیل ارز'
+    });
+    expect(localized.count, 1);
+    expect(localized.rows.single.kind, 'exchange');
+    final turkish = await reopened
+        .call<({List<StatementEntry> rows, int page, int pages, int count})>(
+            'statement', {
+      'account': bank,
+      'currency': 'TRY',
+      'page': 1,
+      'search': 'döviz dönüşümü',
+      'localizedKinds': <String, String>{'exchange': 'Döviz dönüşümü'}
+    });
+    expect(turkish.count, 1);
+    expect(turkish.rows.single.kind, 'exchange');
   });
   test('serializes overlapping commands and survives rejected command',
       () async {
