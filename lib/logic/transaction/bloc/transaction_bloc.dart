@@ -19,21 +19,20 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     TransferBalanceEvent event,
     Emitter<TransactionState> emit,
   ) async {
-    await Database.instance.addTransaction(
-      title: event.title,
-      account: event.from,
-      amount: event.amount.abs() * -1,
-      description: event.description,
-      date: event.date,
-    );
-    final id = await Database.instance.addTransaction(
-      title: event.title,
-      account: event.to,
-      amount: event.amount.abs(),
-      description: event.description,
-      date: event.date,
-    );
-    emit(TransactionObjectSuccess(id: id));
+    try {
+      final id = await Database.instance.transferBalance(
+        title: event.title,
+        from: event.from,
+        to: event.to,
+        amount: event.amount,
+        description: event.description,
+        date: event.date,
+      );
+      emit(TransactionObjectSuccess(id: id));
+    } catch (error, stackTrace) {
+      addError(error, stackTrace);
+      emit(TransactionObjectError());
+    }
   }
 
   _addTransaction(

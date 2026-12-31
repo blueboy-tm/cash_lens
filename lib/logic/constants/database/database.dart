@@ -16,6 +16,9 @@ part 'database.g.dart';
 class Database extends _$Database {
   Database() : super(_openConnection());
 
+  /// Allows an isolated executor for deterministic database tests.
+  Database.withExecutor(super.e);
+
   static initialize() {
     instance = Database();
   }
@@ -136,6 +139,35 @@ class Database extends _$Database {
     );
   }
 
+  /// Records both sides of an internal transfer atomically.
+  Future<int> transferBalance({
+    required String title,
+    required int from,
+    required int to,
+    required double amount,
+    required String description,
+    DateTime? date,
+  }) {
+    final transferDate = date ?? DateTime.now();
+    final absoluteAmount = amount.abs();
+    return transaction(() async {
+      await addTransaction(
+        title: title,
+        account: from,
+        amount: -absoluteAmount,
+        description: description,
+        date: transferDate,
+      );
+      return addTransaction(
+        title: title,
+        account: to,
+        amount: absoluteAmount,
+        description: description,
+        date: transferDate,
+      );
+    });
+  }
+
   // Update transaction object
   Future<bool> updateTransaction(
     int id, {
@@ -239,7 +271,7 @@ class Database extends _$Database {
   Future<IncomeCost> incomeCost(
       {required List<AccountData> accounts,
       DateTime? from,
-      DateTime? to}) async {
+      DateTime? toExclusive}) async {
     final sql =
         "(${List.generate(accounts.length, (index) => accounts[index].id).join(', ')})";
     String dateSql = "";
@@ -248,9 +280,9 @@ class Database extends _$Database {
       dateSql += ' AND "date" >= ?';
       dateVars.add(Variable(from));
     }
-    if (to != null) {
-      dateSql += ' AND "date" <= ?';
-      dateVars.add(Variable(to));
+    if (toExclusive != null) {
+      dateSql += ' AND "date" < ?';
+      dateVars.add(Variable(toExclusive));
     }
     final income = (await customSelect(
           'SELECT SUM(amount) as value FROM "txn" WHERE "account" IN $sql AND "amount" > 0$dateSql;',
