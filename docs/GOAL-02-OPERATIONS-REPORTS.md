@@ -102,3 +102,21 @@ passed separately on each isolated test ledger copy), native Linux debug and 2.0
 release package metadata verified, and fresh launch on the existing isolated
 test workspace preserved every ledger and all 33 operations. Synthetic report overview and chart captured
 using the actual Flutter widgets. No other native platform builds are claimed.
+
+## Version 2.0.1
+
+- Account cards keep the menu in the header and align the balance row at the
+  logical trailing edge in both RTL and LTR layouts.
+- Transaction details permit editing only the title and optional description.
+  Existing amounts, dates, categories, postings and financial reporting are
+  preserved. Descriptions persist in backups.
+- Opening an existing v2.0.0 ledger upgrades its schema atomically (1 to 2)
+  after validating the prior schema. Older backups can be imported into a new
+  book without modifying the source; keep a pre-upgrade backup for use with
+  v2.0.0, which cannot open the new schema.
+- Verification on macOS, Flutter 3.47.7 / Dart 3.13.5: analyzer clean, 182
+  automated tests passed and three were skipped (two optional fixture checks
+  and the Linux/Windows-only native window test). Signed iOS release
+  2.0.1+3 built and ran on an iPhone 11; the in-place upgrade preserved
+  all existing financial records. Device-specific signing and build settings
+  are not part of this source patch.

@@ -1165,7 +1165,7 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
   Future<void> _about() async {
     // The packaged version is authoritative; the v2 release version also
     // covers previews and widget tests without an installed platform plugin.
-    var version = '2.0.0';
+    var version = '2.0.1';
     try {
       final info = await PackageInfo.fromPlatform();
       if (info.version.isNotEmpty) version = info.version;
