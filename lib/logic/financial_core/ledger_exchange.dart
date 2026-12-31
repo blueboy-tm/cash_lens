@@ -332,6 +332,21 @@ extension FinancialExchange on FinancialLedger {
             _requireActiveBucket(_bucketById(q['bucket_id'] as int));
             _requireActiveBucket(_bucketById(q['cost_bucket'] as int));
           }
+          // Cancellation replaces prior allocations and adjusts their margin.
+          // It is not an ordinary reversal: undoing the original allocation
+          // (or removing its funding credit) would undo margin a second time
+          // and invalidate the cancellation's historical attribution.
+          if (_db.select("""
+              SELECT 1 FROM allocation a
+              JOIN operation c ON c.id=a.reversed_by AND c.kind='cancelCharge'
+              JOIN credit cr ON cr.id=a.credit_id
+              WHERE a.operation_id=? OR cr.operation_id=?
+              LIMIT 1
+              """, [original, original]).isNotEmpty) {
+            throw StateError(
+                'A cancellation superseded this allocation or credit');
+          }
+
           // Credit created by the original cannot disappear under an active
           // allocation, repayment or consumer from a later operation.
           for (final credit in _db.select(

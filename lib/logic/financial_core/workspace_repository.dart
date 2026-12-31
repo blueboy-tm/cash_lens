@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:ffi';
 import 'dart:isolate';
-import 'dart:math' as math;
 
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/open.dart';
@@ -139,20 +138,38 @@ class WorkspaceRepository {
     final category = a['category'] as int?;
     try {
       switch (command) {
+        case 'analytics':
+          return l.analytics(a['currency'] as String,
+              from: a['from'] as DateTime,
+              toExclusive: a['toExclusive'] as DateTime,
+              previousFrom: a['previousFrom'] as DateTime,
+              previousToExclusive: a['previousToExclusive'] as DateTime,
+              category: a['category'] as int?);
         case 'snapshot':
           final currencies = l.currencies();
+          final reports = <String, FinancialReport>{};
+          for (final c in currencies) {
+            try {
+              final report = l.report(c.code,
+                  from: a['from'] as DateTime?,
+                  toExclusive: a['toExclusive'] as DateTime?);
+              // Derived totals must be checked before crossing into widget
+              // rendering. Unrepresentable reports are omitted, not zeroed:
+              // the dashboard still allows access to accounts and other data.
+              MinorUnits.validate(report.realizedEarnings);
+              MinorUnits.validate(report.realizedNet);
+              reports[c.code] = report;
+            } on RangeError {
+              // The dashboard displays a localized range message for this currency.
+            }
+          }
           return LedgerSnapshot(
               currencies,
               WorkspaceAccountOrder.apply(
                   workspace, l.accounts(includeEstimates: true)),
               l.categories(),
               l.positions(),
-              {
-                for (final c in currencies)
-                  c.code: l.report(c.code,
-                      from: a['from'] as DateTime?,
-                      toExclusive: a['toExclusive'] as DateTime?)
-              },
+              reports,
               l.defaultCurrency,
               archivedAccounts: l
                   .accounts(includeArchived: true, includeEstimates: true)
@@ -243,6 +260,8 @@ class WorkspaceRepository {
                 String destination
               })>;
           final code = a['currency'] as String;
+          final fee =
+              a['fee'] as ({int account, String currency, String amount})?;
           return l.exchangeSplit(
               requestId: id(),
               from: position('account'),
@@ -257,7 +276,11 @@ class WorkspaceRepository {
               label: label,
               date: date,
               category: category,
-              allocations: a['allocations'] as Map<int, int>?);
+              allocations: a['allocations'] as Map<int, int>?,
+              fee: fee == null
+                  ? null
+                  : ExchangeFee(AccountPosition(fee.account, fee.currency),
+                      l.currency(fee.currency).parse(fee.amount)));
         case 'purchase':
           final shares =
               a['shares'] as List<({int account, String cost, String charge})>;
@@ -307,28 +330,34 @@ class WorkspaceRepository {
           final query = (a['search'] as String? ?? '').trim().toLowerCase();
           final localizedKinds =
               (a['localizedKinds'] as Map<String, String>?) ?? const {};
-          final rows = l
-              .accountStatement(position('account'))
-              .where((r) =>
-                  query.isEmpty ||
-                  r.label.toLowerCase().contains(query) ||
-                  r.kind.toLowerCase().contains(query) ||
-                  (localizedKinds[r.kind] ?? '')
-                      .toLowerCase()
-                      .contains(query) ||
-                  ledgerDisplayLabel(r.kind, r.label)
-                      .toLowerCase()
-                      .contains(query) ||
-                  ledgerKindLabel(r.kind).toLowerCase().contains(query))
-              .toList();
-          final pages = math.max(1, (rows.length + 49) ~/ 50);
-          final page = (a['page'] as int? ?? 1).clamp(1, pages);
-          return (
-            rows: rows.skip((page - 1) * 50).take(50).toList(),
-            page: page,
-            pages: pages,
-            count: rows.length
+          return l.accountStatementPage(
+            position('account'),
+            page: a['page'] as int? ?? 1,
+            matches: query.isEmpty
+                ? null
+                : (kind, label) =>
+                    label.toLowerCase().contains(query) ||
+                    kind.toLowerCase().contains(query) ||
+                    (localizedKinds[kind] ?? '')
+                        .toLowerCase()
+                        .contains(query) ||
+                    ledgerDisplayLabel(kind, label)
+                        .toLowerCase()
+                        .contains(query) ||
+                    ledgerKindLabel(kind).toLowerCase().contains(query),
           );
+        case 'creditAllocationOverview':
+          final party = position('account');
+          return (
+            available: l.availableCredit(party),
+            obligations: l.obligations(party)
+          );
+        case 'allocate':
+          return l.allocateCredit(
+              requestId: id(),
+              counterparty: position('account'),
+              allocations: a['allocations'] as Map<int, int>,
+              date: date);
         case 'obligations':
           return l.obligations(position('account'));
         case 'details':

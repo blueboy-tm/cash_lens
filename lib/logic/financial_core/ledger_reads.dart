@@ -60,6 +60,8 @@ class AllocationDetail {
       required this.chargeOperation,
       required this.amount,
       required this.realizedMargin,
+      required this.beneficiary,
+      required this.currency,
       this.reversedBy});
   final int id;
   final int operation;
@@ -68,7 +70,22 @@ class AllocationDetail {
   final int chargeOperation;
   final int amount;
   final int realizedMargin;
+  final int beneficiary;
+  final String currency;
   final int? reversedBy;
+}
+
+/// Amounts recorded by this exact cancellation, not the current cumulative
+/// state of the original purchase obligation.
+class CancellationDetail {
+  const CancellationDetail({
+    required this.obligation,
+    required this.cost,
+    required this.charge,
+  });
+  final int obligation;
+  final int cost;
+  final int charge;
 }
 
 class OperationDetails {
@@ -81,6 +98,7 @@ class OperationDetails {
       required this.charges,
       required this.allocations,
       required this.exchanges,
+      this.cancellation,
       this.categoryId,
       this.reverses,
       this.reversedBy});
@@ -92,6 +110,7 @@ class OperationDetails {
   final List<ObligationStatus> charges;
   final List<AllocationDetail> allocations;
   final List<ExchangeDetails> exchanges;
+  final CancellationDetail? cancellation;
   final int? categoryId;
   final int? reverses;
   final int? reversedBy;
@@ -117,6 +136,35 @@ class StatementEntry {
   final int? categoryId;
   final int? reversesOperation;
 }
+
+// Both statement readers use the same projection, including linked operations
+// with no monetary posting. The full reader remains the exact reference path.
+const _statementEventsSql = '''
+      WITH position_bucket AS (
+        SELECT id FROM bucket WHERE account_id=? AND currency=?
+      ), linked_events AS (
+        SELECT a.operation_id AS operation_id
+          FROM allocation a JOIN obligation q ON q.id=a.obligation_id
+          WHERE q.bucket_id IN (SELECT id FROM position_bucket)
+        UNION
+        SELECT a.reversed_by AS operation_id
+          FROM allocation a JOIN obligation q ON q.id=a.obligation_id
+          WHERE q.bucket_id IN (SELECT id FROM position_bucket) AND a.reversed_by IS NOT NULL
+        UNION
+        SELECT c.operation_id
+          FROM charge_cancellation c JOIN obligation q ON q.id=c.obligation_id
+          WHERE q.bucket_id IN (SELECT id FROM position_bucket)
+      )
+      SELECT o.*,p.amount,p.id AS posting_order
+        FROM posting p JOIN operation o ON o.id=p.operation_id
+        WHERE p.bucket_id IN (SELECT id FROM position_bucket)
+      UNION ALL
+      SELECT o.*,0 AS amount,0 AS posting_order
+        FROM linked_events e JOIN operation o ON o.id=e.operation_id
+        WHERE NOT EXISTS (
+          SELECT 1 FROM posting p WHERE p.operation_id=o.id
+          AND p.bucket_id IN (SELECT id FROM position_bucket))
+''';
 
 /// Read projections for an eventual UI adapter. No user-facing screen is
 /// switched to the new ledger until the legacy transition is designed.
@@ -348,8 +396,10 @@ extension FinancialLedgerReads on FinancialLedger {
     }
     final allocations = _db
         .select("""
-      SELECT a.*,c.operation_id AS credit_operation,q.operation_id AS charge_operation
+      SELECT a.*,c.operation_id AS credit_operation,q.operation_id AS charge_operation,
+             b.account_id AS beneficiary,b.currency
       FROM allocation a JOIN credit c ON c.id=a.credit_id JOIN obligation q ON q.id=a.obligation_id
+      JOIN bucket b ON b.id=q.bucket_id
       WHERE a.operation_id=? OR a.reversed_by=? OR c.operation_id=? OR q.operation_id=?
       ORDER BY a.id
       """, [operation, operation, operation, operation])
@@ -361,10 +411,15 @@ extension FinancialLedgerReads on FinancialLedger {
             chargeOperation: a['charge_operation'] as int,
             amount: a['amount'] as int,
             realizedMargin: a['margin'] as int,
+            beneficiary: a['beneficiary'] as int,
+            currency: a['currency'] as String,
             reversedBy: a['reversed_by'] as int?))
         .toList();
     final reversal =
         _db.select('SELECT id FROM operation WHERE reverses_id=?', [operation]);
+    final cancellation = _db.select(
+        'SELECT obligation_id,cost_minor,charge_minor FROM charge_cancellation WHERE operation_id=?',
+        [operation]);
     return OperationDetails(
         id: operation,
         kind: row['kind'] as String,
@@ -375,24 +430,177 @@ extension FinancialLedgerReads on FinancialLedger {
         charges: List.unmodifiable(charges),
         allocations: List.unmodifiable(allocations),
         exchanges: exchangeLegs(operation),
+        cancellation: cancellation.isEmpty
+            ? null
+            : CancellationDetail(
+                obligation: cancellation.single['obligation_id'] as int,
+                cost: cancellation.single['cost_minor'] as int,
+                charge: cancellation.single['charge_minor'] as int),
         categoryId: row['category_id'] as int?,
         reverses: row['reverses_id'] as int?,
         reversedBy: reversal.isEmpty ? null : reversal.single['id'] as int);
   }
 
+  /// Fetch only one page from SQLite, retaining the running balance of the
+  /// entire chronological history even when a search hides earlier entries.
+  /// On SQLite integer overflow, use the original BigInt aggregation path.
+  ({List<StatementEntry> rows, int page, int pages, int count})
+      accountStatementPage(AccountPosition position,
+          {int page = 1,
+          int pageSize = 50,
+          bool Function(String kind, String label)? matches}) {
+    if (pageSize < 1 || pageSize > 500) {
+      throw ArgumentError.value(pageSize, 'pageSize');
+    }
+    final requested = math.max(1, page);
+    _account(position.account);
+    final code = currency(position.currency).code;
+    if (matches != null) {
+      _db.createFunction(
+        functionName: 'statement_matches',
+        argumentCount: const sqlite.AllowedArgumentCount(2),
+        deterministic: true,
+        function: (args) =>
+            matches(args[0] as String, args[1] as String) ? 1 : 0,
+      );
+    }
+    try {
+      // The most common path is an unfiltered page. Count operations and
+      // aggregate only the requested slice; the balance at its latest row
+      // includes all earlier postings, not merely those on this page.
+      if (matches == null) {
+        final count = _db.select('''
+          SELECT COUNT(DISTINCT id) AS total FROM ($_statementEventsSql)
+        ''', [position.account, code]).single['total'] as int;
+        if (count == 0) return (rows: [], page: 1, pages: 1, count: 0);
+        final pages = (count + pageSize - 1) ~/ pageSize;
+        final selected = requested.clamp(1, pages);
+        final rows = _db.select('''
+          SELECT id,kind,label,effective_ms,category_id,reverses_id,
+            SUM(amount) AS amount FROM ($_statementEventsSql)
+          GROUP BY id ORDER BY effective_ms DESC,id DESC LIMIT ? OFFSET ?
+        ''', [position.account, code, pageSize, (selected - 1) * pageSize]);
+        final latest = rows.first;
+        var runningBalance = selected == 1
+            ? balance(position)
+            : MinorUnits.validate(_db.select('''
+              SELECT COALESCE(SUM(p.amount),0) AS balance_after
+              FROM posting p JOIN operation o ON o.id=p.operation_id
+              JOIN bucket b ON b.id=p.bucket_id
+              WHERE b.account_id=? AND b.currency=? AND
+                (o.effective_ms < ? OR (o.effective_ms=? AND o.id<=?))
+            ''', [
+                position.account,
+                code,
+                latest['effective_ms'],
+                latest['effective_ms'],
+                latest['id']
+              ]).single['balance_after'] as int);
+        final result = <StatementEntry>[];
+        for (final row in rows) {
+          final change = MinorUnits.validate(row['amount'] as int);
+          result.add(StatementEntry(
+              operationId: row['id'] as int,
+              kind: row['kind'] as String,
+              label: row['label'] as String,
+              date: DateTime.fromMillisecondsSinceEpoch(
+                  row['effective_ms'] as int,
+                  isUtc: true),
+              amount: change,
+              balanceAfter: runningBalance,
+              categoryId: row['category_id'] as int?,
+              reversesOperation: row['reverses_id'] as int?));
+          runningBalance = MinorUnits.sum([runningBalance, -change]);
+        }
+        return (
+          rows: List.unmodifiable(result),
+          page: selected,
+          pages: pages,
+          count: count
+        );
+      }
+      final rows = _db.select('''
+        WITH events AS ($_statementEventsSql),
+        grouped AS (
+          SELECT id,kind,label,effective_ms,category_id,reverses_id,
+            SUM(amount) AS amount
+          FROM events GROUP BY id
+        ), running AS (
+          SELECT *, SUM(amount) OVER (
+            ORDER BY effective_ms,id ROWS UNBOUNDED PRECEDING
+          ) AS balance_after FROM grouped
+        ), bounded AS (
+          SELECT *, MAX(ABS(amount)) OVER () AS max_delta,
+            MAX(ABS(balance_after)) OVER () AS max_balance FROM running
+        ), ranked AS (
+          SELECT *, ROW_NUMBER() OVER (ORDER BY effective_ms DESC,id DESC)
+            AS row_num, COUNT(*) OVER () AS total
+          FROM bounded WHERE statement_matches(kind,label)=1
+        ), paged AS (
+          SELECT *, MIN(?, MAX(1,(total+?-1)/?)) AS selected_page
+          FROM ranked
+        )
+        SELECT * FROM paged
+        WHERE row_num>(selected_page-1)*? AND row_num<=selected_page*?
+        ORDER BY row_num
+      ''', [
+        position.account,
+        code,
+        requested,
+        pageSize,
+        pageSize,
+        pageSize,
+        pageSize
+      ]);
+      if (rows.isEmpty) return (rows: [], page: 1, pages: 1, count: 0);
+      MinorUnits.validate(rows.first['max_delta'] as int);
+      MinorUnits.validate(rows.first['max_balance'] as int);
+      final count = rows.first['total'] as int;
+      return (
+        rows: List.unmodifiable(rows.map((row) => StatementEntry(
+              operationId: row['id'] as int,
+              kind: row['kind'] as String,
+              label: row['label'] as String,
+              date: DateTime.fromMillisecondsSinceEpoch(
+                  row['effective_ms'] as int,
+                  isUtc: true),
+              amount: MinorUnits.validate(row['amount'] as int),
+              balanceAfter: MinorUnits.validate(row['balance_after'] as int),
+              categoryId: row['category_id'] as int?,
+              reversesOperation: row['reverses_id'] as int?,
+            ))),
+        page: rows.first['selected_page'] as int,
+        pages: (count + pageSize - 1) ~/ pageSize,
+        count: count,
+      );
+    } on sqlite.SqliteException catch (error) {
+      if (!error.message.contains('integer overflow')) rethrow;
+      final rows = accountStatement(position)
+          .where((r) => matches == null || matches(r.kind, r.label))
+          .toList();
+      final pages = math.max(1, (rows.length + pageSize - 1) ~/ pageSize);
+      final selected = requested.clamp(1, pages);
+      return (
+        rows: rows.skip((selected - 1) * pageSize).take(pageSize).toList(),
+        page: selected,
+        pages: pages,
+        count: rows.length,
+      );
+    }
+  }
+
   /// One visible statement row per real operation in this account/currency,
-  /// despite multiple postings (e.g. a split charge). Date ranges preserve the
-  /// preceding running balance. Ordering is effective date then operation ID.
+  /// despite multiple postings (e.g. a split charge). Linked settlements
+  /// without a posting on this position appear as zero-delta audit rows, not
+  /// artificial postings. Date ranges preserve the preceding running balance.
+  /// Ordering is effective date then operation ID.
   List<StatementEntry> accountStatement(AccountPosition position,
       {DateTime? from, DateTime? toExclusive, bool newestFirst = true}) {
     _account(position.account);
     final code = currency(position.currency).code;
-    final rows = _db.select('''
-      SELECT o.*,p.amount FROM posting p JOIN bucket b ON b.id=p.bucket_id
-      JOIN operation o ON o.id=p.operation_id
-      WHERE b.account_id=? AND b.currency=?
-      ORDER BY o.effective_ms,o.id,p.id
-      ''', [position.account, code]);
+    final rows = _db.select(
+        '$_statementEventsSql ORDER BY effective_ms,id,posting_order',
+        [position.account, code]);
     final fromMs = from?.toUtc().millisecondsSinceEpoch;
     final toMs = toExclusive?.toUtc().millisecondsSinceEpoch;
     final result = <StatementEntry>[];

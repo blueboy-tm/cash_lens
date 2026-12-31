@@ -11,6 +11,7 @@ part 'ledger_settlement.dart';
 part 'ledger_exchange.dart';
 part 'ledger_reads.dart';
 part 'ledger_audit.dart';
+part 'ledger_reporting.dart';
 
 enum AccountKind { owned, counterparty }
 

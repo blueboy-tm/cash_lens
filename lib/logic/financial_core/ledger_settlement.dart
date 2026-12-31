@@ -31,29 +31,40 @@ class ObligationStatus {
   const ObligationStatus({
     required this.id,
     required this.operation,
+    required this.purchaseLabel,
+    required this.purchaseDate,
     required this.beneficiary,
     required this.currency,
     required this.cost,
     required this.charge,
     required this.outstanding,
+    required this.paid,
     required this.realizedMargin,
     required this.cancelled,
     required this.corrected,
     required this.cancelledCost,
     required this.cancelledCharge,
+    required this.refundedCost,
   });
   final int id;
   final int operation;
+  final String purchaseLabel;
+  final DateTime purchaseDate;
   final int beneficiary;
   final String currency;
   final int cost;
   final int charge;
   final int outstanding;
+
+  /// Credit actually allocated to this share, not unrelated receipts.
+  final int paid;
   final int realizedMargin;
   final bool cancelled;
   final bool corrected;
   final int cancelledCost;
   final int cancelledCharge;
+  final int refundedCost;
+  int get refundableCost => cancelledCost - refundedCost;
   int get remainingCost => cost - cancelledCost;
   int get remainingCharge => charge - cancelledCharge;
 }
@@ -207,7 +218,8 @@ extension FinancialSettlements on FinancialLedger {
     _account(position.account);
     final cur = currency(position.currency).code;
     return List.unmodifiable(_db.select('''
-      SELECT q.* FROM obligation q JOIN bucket b ON b.id=q.bucket_id
+      SELECT q.*,o.label AS purchase_label,o.effective_ms AS purchase_date
+      FROM obligation q JOIN bucket b ON b.id=q.bucket_id
       JOIN operation o ON o.id=q.operation_id
       WHERE b.account_id=? AND b.currency=? ORDER BY o.effective_ms,q.id
       ''', [position.account, cur]).map((row) {
@@ -219,15 +231,20 @@ extension FinancialSettlements on FinancialLedger {
       final (cancelledCost, cancelledCharge) = _cancelledAmounts(id);
       final activeCost = cost - cancelledCost,
           activeCharge = charge - cancelledCharge;
+      final paid = _allocated(id);
       return ObligationStatus(
           id: id,
           operation: row['operation_id'] as int,
+          purchaseLabel: row['purchase_label'] as String,
+          purchaseDate: DateTime.fromMillisecondsSinceEpoch(
+              row['purchase_date'] as int,
+              isUtc: true),
           beneficiary: position.account,
           currency: cur,
           cost: cost,
           charge: charge,
-          outstanding:
-              cancelled || corrected ? 0 : activeCharge - _allocated(id),
+          outstanding: cancelled || corrected ? 0 : activeCharge - paid,
+          paid: paid,
           realizedMargin: cancelled || corrected
               ? 0
               : activeCharge == 0
@@ -236,7 +253,10 @@ extension FinancialSettlements on FinancialLedger {
           cancelled: cancelled,
           corrected: corrected,
           cancelledCost: cancelledCost,
-          cancelledCharge: cancelledCharge);
+          cancelledCharge: cancelledCharge,
+          refundedCost: _sumQuery(
+              'SELECT amount FROM merchant_refund WHERE obligation_id=? AND reversed_by IS NULL',
+              [id]));
     }));
   }
 
